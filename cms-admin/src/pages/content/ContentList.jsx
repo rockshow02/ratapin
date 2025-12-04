@@ -1,17 +1,19 @@
-// pages/content/ContentList.jsx
+// pages/content/ContentList.jsx - WITH RBAC
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import contentService from '../../services/contentService';
 import Pagination from '../../components/common/Pagination';
 import { toast } from 'react-toastify';
-import { FiEdit2, FiTrash2, FiPlus, FiEye, FiEyeOff, FiSearch } from 'react-icons/fi';
+import { FiEdit2, FiTrash2, FiPlus, FiEye, FiEyeOff, FiSearch, FiLock } from 'react-icons/fi';
+import usePermission from '../../hooks/usePermission';
 
 const ContentList = () => {
   const navigate = useNavigate();
+  const { canCreate, canUpdate, canDelete, isViewer } = usePermission('content');
+  
   const [contents, setContents] = useState([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
-  const [searchInput, setSearchInput] = useState(''); // For input field
   const [filterSection, setFilterSection] = useState('all');
   const [filterStatus, setFilterStatus] = useState('all');
 
@@ -45,7 +47,6 @@ const ContentList = () => {
       const response = await contentService.getAll(params);
       setContents(response.data || []);
 
-      // Set pagination data
       if (response.pagination) {
         setTotalItems(response.pagination.totalItems);
         setTotalPages(response.pagination.totalPages);
@@ -62,6 +63,11 @@ const ContentList = () => {
   };
 
   const handleDelete = async (id) => {
+    if (!canDelete) {
+      toast.error('You do not have permission to delete content');
+      return;
+    }
+
     if (!window.confirm('Are you sure you want to delete this content?')) {
       return;
     }
@@ -76,6 +82,11 @@ const ContentList = () => {
   };
 
   const handleToggleStatus = async (content) => {
+    if (!canUpdate) {
+      toast.error('You do not have permission to update content');
+      return;
+    }
+
     try {
       if (content.status === 'published') {
         await contentService.unpublish(content.id);
@@ -90,6 +101,14 @@ const ContentList = () => {
     }
   };
 
+  const handleEdit = (contentId) => {
+    if (!canUpdate) {
+      toast.error('You do not have permission to edit content');
+      return;
+    }
+    navigate(`/content/edit/${contentId}`);
+  };
+
   const handlePageChange = (page) => {
     setCurrentPage(page);
   };
@@ -99,19 +118,16 @@ const ContentList = () => {
     setCurrentPage(1);
   };
 
-  // Filter contents
-  const filteredContents = contents;
-
   const getStatusBadge = (status) => {
     if (status === 'published') {
       return (
-        <span className="px-2 py-1 text-xs font-semibold rounded-full bg-green-100 text-green-800">
+        <span className="px-2 py-1 text-xs font-semibold text-green-800 bg-green-100 rounded-full">
           Published
         </span>
       );
     }
     return (
-      <span className="px-2 py-1 text-xs font-semibold rounded-full bg-yellow-100 text-yellow-800">
+      <span className="px-2 py-1 text-xs font-semibold text-yellow-800 bg-yellow-100 rounded-full">
         Draft
       </span>
     );
@@ -136,34 +152,52 @@ const ContentList = () => {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="bg-white rounded-lg shadow p-6">
-        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+      <div className="p-6 bg-white rounded-lg shadow">
+        <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
           <div>
             <h1 className="text-2xl font-bold text-gray-900">Content Management</h1>
-            <p className="mt-1 text-gray-600">Manage your website content sections</p>
+            <p className="mt-1 text-gray-600">
+              Manage your website content sections
+              {isViewer && (
+                <span className="ml-2 text-xs font-semibold text-amber-600">
+                  (View Only - You cannot create or edit)
+                </span>
+              )}
+            </p>
           </div>
-          <button
-            onClick={() => navigate('/content/create')}
-            className="flex items-center justify-center px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 transition-colors"
-          >
-            <FiPlus className="mr-2" />
-            Create Content
-          </button>
+          {canCreate ? (
+            <button
+              onClick={() => navigate('/content/create')}
+              className="flex items-center justify-center px-4 py-2 text-white transition-colors bg-indigo-600 rounded-lg hover:bg-indigo-700"
+            >
+              <FiPlus className="mr-2" />
+              Create Content
+            </button>
+          ) : (
+            <button
+              disabled
+              className="flex items-center justify-center px-4 py-2 text-gray-500 bg-gray-300 rounded-lg cursor-not-allowed"
+              title="You don't have permission to create content"
+            >
+              <FiLock className="mr-2" />
+              Create Content
+            </button>
+          )}
         </div>
       </div>
 
       {/* Filters */}
-      <div className="bg-white rounded-lg shadow p-6">
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+      <div className="p-6 bg-white rounded-lg shadow">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
           {/* Search */}
           <div className="relative">
-            <FiSearch className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400" />
+            <FiSearch className="absolute text-gray-400 transform -translate-y-1/2 left-3 top-1/2" />
             <input
               type="text"
               placeholder="Search content..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full pl-10 pr-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
+              className="w-full py-2 pl-10 pr-4 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
             />
           </div>
 
@@ -196,46 +230,48 @@ const ContentList = () => {
       </div>
 
       {/* Content List */}
-      <div className="bg-white rounded-lg shadow overflow-hidden">
+      <div className="overflow-hidden bg-white rounded-lg shadow">
         {loading ? (
           <div className="p-12 text-center">
-            <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-indigo-600 mx-auto"></div>
+            <div className="w-12 h-12 mx-auto border-b-2 border-indigo-600 rounded-full animate-spin"></div>
             <p className="mt-4 text-gray-600">Loading contents...</p>
           </div>
-        ) : filteredContents.length === 0 ? (
+        ) : contents.length === 0 ? (
           <div className="p-12 text-center">
             <p className="text-gray-600">No contents found</p>
-            <button
-              onClick={() => navigate('/content/create')}
-              className="mt-4 text-indigo-600 hover:text-indigo-700 font-medium"
-            >
-              Create your first content
-            </button>
+            {canCreate && (
+              <button
+                onClick={() => navigate('/content/create')}
+                className="mt-4 font-medium text-indigo-600 hover:text-indigo-700"
+              >
+                Create your first content
+              </button>
+            )}
           </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="min-w-full divide-y divide-gray-200">
               <thead className="bg-gray-50">
                 <tr>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                  <th className="px-6 py-3 text-xs font-medium tracking-wider text-left text-gray-500 uppercase">
                     Section
                   </th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                  <th className="px-6 py-3 text-xs font-medium tracking-wider text-left text-gray-500 uppercase">
                     Title
                   </th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                  <th className="px-6 py-3 text-xs font-medium tracking-wider text-left text-gray-500 uppercase">
                     Status
                   </th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                  <th className="px-6 py-3 text-xs font-medium tracking-wider text-left text-gray-500 uppercase">
                     Updated
                   </th>
-                  <th className="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">
+                  <th className="px-6 py-3 text-xs font-medium tracking-wider text-right text-gray-500 uppercase">
                     Actions
                   </th>
                 </tr>
               </thead>
               <tbody className="bg-white divide-y divide-gray-200">
-                {filteredContents.map((content) => (
+                {contents.map((content) => (
                   <tr key={content.id} className="hover:bg-gray-50">
                     <td className="px-6 py-4 whitespace-nowrap">
                       {getSectionBadge(content.section)}
@@ -251,29 +287,44 @@ const ContentList = () => {
                     <td className="px-6 py-4 whitespace-nowrap">
                       {getStatusBadge(content.status)}
                     </td>
-                    <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
+                    <td className="px-6 py-4 text-sm text-gray-500 whitespace-nowrap">
                       {new Date(content.updatedAt).toLocaleDateString()}
                     </td>
-                    <td className="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
+                    <td className="px-6 py-4 text-sm font-medium text-right whitespace-nowrap">
                       <div className="flex items-center justify-end space-x-2">
                         <button
                           onClick={() => handleToggleStatus(content)}
-                          className="text-blue-600 hover:text-blue-900"
-                          title={content.status === 'published' ? 'Unpublish' : 'Publish'}
+                          disabled={!canUpdate}
+                          className={`${
+                            canUpdate 
+                              ? 'text-blue-600 hover:text-blue-900' 
+                              : 'text-gray-400 cursor-not-allowed'
+                          }`}
+                          title={canUpdate ? (content.status === 'published' ? 'Unpublish' : 'Publish') : 'No permission'}
                         >
                           {content.status === 'published' ? <FiEyeOff /> : <FiEye />}
                         </button>
                         <button
-                          onClick={() => navigate(`/content/edit/${content.id}`)}
-                          className="text-indigo-600 hover:text-indigo-900"
-                          title="Edit"
+                          onClick={() => handleEdit(content.id)}
+                          disabled={!canUpdate}
+                          className={`${
+                            canUpdate 
+                              ? 'text-indigo-600 hover:text-indigo-900' 
+                              : 'text-gray-400 cursor-not-allowed'
+                          }`}
+                          title={canUpdate ? 'Edit' : 'No permission'}
                         >
                           <FiEdit2 />
                         </button>
                         <button
                           onClick={() => handleDelete(content.id)}
-                          className="text-red-600 hover:text-red-900"
-                          title="Delete"
+                          disabled={!canDelete}
+                          className={`${
+                            canDelete 
+                              ? 'text-red-600 hover:text-red-900' 
+                              : 'text-gray-400 cursor-not-allowed'
+                          }`}
+                          title={canDelete ? 'Delete' : 'No permission'}
                         >
                           <FiTrash2 />
                         </button>
@@ -288,12 +339,12 @@ const ContentList = () => {
       </div>
 
       {/* Stats Footer */}
-      <div className="bg-white rounded-lg shadow p-4">
+      <div className="p-4 bg-white rounded-lg shadow">
         <div className="flex items-center justify-between text-sm text-gray-600">
           <span>Total: {totalItems} content(s)</span>
           <span>
-            Published: {filteredContents.filter(c => c.status === 'published').length} | 
-            Draft: {filteredContents.filter(c => c.status === 'draft').length}
+            Published: {contents.filter(c => c.status === 'published').length} | 
+            Draft: {contents.filter(c => c.status === 'draft').length}
           </span>
         </div>
       </div>

@@ -1,233 +1,135 @@
-// routes/upload.js
+// routes/Upload.js
 const express = require('express');
-const path = require('path');
-const { upload, handleUploadError, deleteFile } = require('../middleware/Upload');
-const { authenticateToken, authorizeRole } = require('../middleware/Auth');
-
 const router = express.Router();
+const multer = require('multer');
+const fs = require('fs');
+const path = require('path');
 
-// POST /api/upload/single - Upload single image
-router.post('/single', 
-  authenticateToken,
-  authorizeRole('admin', 'editor'),
-  upload.single('image'),
-  handleUploadError,
-  async (req, res) => {
-    try {
-      if (!req.file) {
-        return res.status(400).json({
-          success: false,
-          message: 'No file uploaded'
-        });
-      }
+const uploadRoot = path.join(__dirname, '../uploads');
 
-      // Get base URL
-      const baseUrl = `${req.protocol}://${req.get('host')}`;
-      
-      // Get upload type from request
-      const uploadType = req.body.uploadType || 'temp';
-      
-      // Extract folder from file path
-      const pathParts = req.file.path.split(path.sep);
-      const uploadsIndex = pathParts.indexOf('uploads');
-      const folderName = pathParts[uploadsIndex + 1]; // Get folder after 'uploads'
-      
-      // Construct file URL
-      const fileUrl = `/uploads/${folderName}/${req.file.filename}`;
-      
-      console.log('Upload Info:', {
-        uploadType,
-        filePath: req.file.path,
-        folderName,
-        fileUrl,
-        fullUrl: `${baseUrl}${fileUrl}`
-      });
+// Ensure folder exists
+const ensureDir = (dir) => {
+  if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+};
 
-      res.json({
-        success: true,
-        message: 'File uploaded successfully',
-        data: {
-          filename: req.file.filename,
-          originalName: req.file.originalname,
-          mimetype: req.file.mimetype,
-          size: req.file.size,
-          path: req.file.path,
-          url: `${baseUrl}${fileUrl}`,
-          relativePath: fileUrl
-        }
-      });
-    } catch (error) {
-      console.error('Upload error:', error);
-      res.status(500).json({
-        success: false,
-        message: 'Upload failed',
-        error: error.message
-      });
-    }
+// Multer temp storage
+const storage = multer.diskStorage({
+  destination: (req, file, cb) => {
+    const tempDir = path.join(uploadRoot, 'temp');
+    ensureDir(tempDir);
+    cb(null, tempDir);
+  },
+  filename: (req, file, cb) => {
+    const ext = path.extname(file.originalname);
+    const name = path.basename(file.originalname, ext);
+    cb(null, `${name}-${Date.now()}-${Math.random().toString(36).slice(2)}${ext}`);
   }
-);
+});
 
-// POST /api/upload/multiple - Upload multiple images (max 10)
-router.post('/multiple',
-  authenticateToken,
-  authorizeRole('admin', 'editor'),
-  upload.array('images', 10), // Max 10 files
-  handleUploadError,
-  async (req, res) => {
-    try {
-      if (!req.files || req.files.length === 0) {
-        return res.status(400).json({
-          success: false,
-          message: 'No files uploaded'
-        });
-      }
+const upload = multer({ storage });
 
-      const baseUrl = `${req.protocol}://${req.get('host')}`;
-      
-      const files = req.files.map(file => {
-        // Extract folder from file path
-        const pathParts = file.path.split(path.sep);
-        const uploadsIndex = pathParts.indexOf('uploads');
-        const folderName = pathParts[uploadsIndex + 1];
-        const fileUrl = `/uploads/${folderName}/${file.filename}`;
-        
-        return {
-          filename: file.filename,
-          originalName: file.originalname,
-          mimetype: file.mimetype,
-          size: file.size,
-          path: file.path,
-          url: `${baseUrl}${fileUrl}`,
-          relativePath: fileUrl
-        };
-      });
+// Move file safely
+const moveFile = (source, dest) => {
+  fs.copyFileSync(source, dest);
+  fs.unlinkSync(source);
+};
 
-      console.log('Multiple upload:', files.length, 'files');
+// =========================
+// SINGLE UPLOAD
+// =========================
+router.post('/single', upload.single('image'), (req, res) => {
+  const uploadType = req.query.type || 'temp';
+  const finalFolder = path.join(uploadRoot, uploadType);
+  ensureDir(finalFolder);
 
-      res.json({
-        success: true,
-        message: `${files.length} file(s) uploaded successfully`,
-        data: files
-      });
-    } catch (error) {
-      console.error('Multiple upload error:', error);
-      res.status(500).json({
-        success: false,
-        message: 'Upload failed',
-        error: error.message
-      });
+  const finalPath = path.join(finalFolder, req.file.filename);
+  moveFile(req.file.path, finalPath);
+
+  res.json({
+    success: true,
+    file: {
+      filename: req.file.filename,
+      url: `/uploads/${uploadType}/${req.file.filename}`,
+      folder: uploadType
     }
+  });
+});
+
+// =========================
+// MULTIPLE UPLOAD
+// =========================
+router.post('/multiple', upload.array('images'), (req, res) => {
+  const uploadType = req.query.type || 'temp';
+  const finalFolder = path.join(uploadRoot, uploadType);
+  ensureDir(finalFolder);
+
+  const files = req.files.map(file => {
+    const finalPath = path.join(finalFolder, file.filename);
+    moveFile(file.path, finalPath);
+
+    return {
+      filename: file.filename,
+      url: `/uploads/${uploadType}/${file.filename}`,
+      folder: uploadType
+    };
+  });
+
+  res.json({ success: true, files });
+});
+
+// =========================
+// LIST ALL MEDIA
+// =========================
+router.get('/list', (req, res) => {
+  try {
+    const folders = fs.readdirSync(uploadRoot).filter(name =>
+      fs.lstatSync(path.join(uploadRoot, name)).isDirectory()
+    );
+
+    let allFiles = [];
+
+    folders.forEach(folder => {
+      const folderPath = path.join(uploadRoot, folder);
+      const files = fs.readdirSync(folderPath).map(filename => ({
+        filename,
+        folder,
+        url: `/uploads/${folder}/${filename}`
+      }));
+
+      allFiles = [...allFiles, ...files];
+    });
+
+    res.json({ success: true, data: allFiles });
+
+  } catch (error) {
+    res.status(500).json({ success: false, message: 'Failed to list media' });
   }
-);
+});
 
-// DELETE /api/upload - Delete image
-router.delete('/',
-  authenticateToken,
-  authorizeRole('admin', 'editor'),
-  async (req, res) => {
-    try {
-      const { filename } = req.body;
+// =========================
+// DELETE ONE FILE
+// =========================
+router.delete('/', (req, res) => {
+  const { filename, folder } = req.body;
 
-      if (!filename) {
-        return res.status(400).json({
-          success: false,
-          message: 'Filename is required'
-        });
-      }
+  const targetPath = path.join(uploadRoot, folder, filename);
+  if (fs.existsSync(targetPath)) fs.unlinkSync(targetPath);
 
-      // Security: prevent path traversal
-      if (filename.includes('..')) {
-        return res.status(400).json({
-          success: false,
-          message: 'Invalid filename'
-        });
-      }
+  res.json({ success: true, message: 'File deleted' });
+});
 
-      // Handle both formats: "folder/filename" or just "filename"
-      let filepath;
-      if (filename.includes('/')) {
-        // New format: "temp/image.png"
-        filepath = path.join('uploads', filename);
-      } else {
-        // Old format: "image.png" (assume temp folder)
-        filepath = path.join('uploads', 'temp', filename);
-      }
+// =========================
+// BULK DELETE
+// =========================
+router.post('/bulk-delete', (req, res) => {
+  const { files } = req.body;
 
-      const deleted = deleteFile(filepath);
+  files.forEach(f => {
+    const targetPath = path.join(uploadRoot, f.folder, f.filename);
+    if (fs.existsSync(targetPath)) fs.unlinkSync(targetPath);
+  });
 
-      if (deleted) {
-        res.json({
-          success: true,
-          message: 'File deleted successfully'
-        });
-      } else {
-        res.status(404).json({
-          success: false,
-          message: 'File not found'
-        });
-      }
-    } catch (error) {
-      res.status(500).json({
-        success: false,
-        message: 'Delete failed',
-        error: error.message
-      });
-    }
-  }
-);
-
-// GET /api/upload/list - List all uploaded images
-router.get('/list',
-  authenticateToken,
-  authorizeRole('admin', 'editor'),
-  async (req, res) => {
-    try {
-      const fs = require('fs');
-      const uploadDir = 'uploads';
-      
-      // Get all subdirectories
-      const subdirs = ['products', 'content', 'users', 'temp'];
-      const allFiles = [];
-
-      subdirs.forEach(subdir => {
-        const dirPath = path.join(uploadDir, subdir);
-        if (fs.existsSync(dirPath)) {
-          const files = fs.readdirSync(dirPath);
-          files.forEach(file => {
-            const filePath = path.join(dirPath, file);
-            const stats = fs.statSync(filePath);
-            
-            if (stats.isFile()) {
-              const baseUrl = `${req.protocol}://${req.get('host')}`;
-              allFiles.push({
-                filename: file,
-                folder: subdir,
-                size: stats.size,
-                createdAt: stats.birthtime,
-                url: `${baseUrl}/uploads/${subdir}/${file}`,
-                relativePath: `/uploads/${subdir}/${file}`
-              });
-            }
-          });
-        }
-      });
-
-      // Sort by creation date (newest first)
-      allFiles.sort((a, b) => b.createdAt - a.createdAt);
-
-      res.json({
-        success: true,
-        count: allFiles.length,
-        data: allFiles
-      });
-    } catch (error) {
-      res.status(500).json({
-        success: false,
-        message: 'Failed to list files',
-        error: error.message
-      });
-    }
-  }
-);
+  res.json({ success: true, message: 'Bulk delete success' });
+});
 
 module.exports = router;

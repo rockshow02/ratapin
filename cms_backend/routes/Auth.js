@@ -1,9 +1,10 @@
-// routes/auth.js - FIXED WITH USERNAME & NOTIFICATIONS
+// routes/auth.js - COMPLETE VERSION WITH ALL NOTIFICATIONS FIXED
 const express = require('express');
 const jwt = require('jsonwebtoken');
 const { User } = require('../models');
 const { authenticateToken, adminOnly } = require('../middleware/Auth');
 const notificationHelpers = require('../utils/notificationHelper');
+const { Op } = require('sequelize');
 
 const router = express.Router();
 
@@ -20,12 +21,13 @@ const generateToken = (user) => {
   );
 };
 
-// POST /api/auth/register - Register user baru (admin only)
+// ------------------------------
+// REGISTER USER (ADMIN ONLY)
+// ------------------------------
 router.post('/register', authenticateToken, adminOnly, async (req, res) => {
   try {
     const { username, name, email, password, role, avatar, bio } = req.body;
 
-    // Validasi input
     if (!name || !email || !password) {
       return res.status(400).json({
         success: false,
@@ -33,7 +35,6 @@ router.post('/register', authenticateToken, adminOnly, async (req, res) => {
       });
     }
 
-    // Check apakah email sudah terdaftar
     const existingEmail = await User.findOne({ where: { email } });
     if (existingEmail) {
       return res.status(400).json({
@@ -42,7 +43,6 @@ router.post('/register', authenticateToken, adminOnly, async (req, res) => {
       });
     }
 
-    // Check apakah username sudah terdaftar (jika provided)
     if (username) {
       const existingUsername = await User.findOne({ where: { username } });
       if (existingUsername) {
@@ -53,7 +53,6 @@ router.post('/register', authenticateToken, adminOnly, async (req, res) => {
       }
     }
 
-    // Create user baru
     const newUser = await User.create({
       username: username || email.split('@')[0].toLowerCase().replace(/[^a-z0-9_]/g, ''),
       name,
@@ -64,7 +63,7 @@ router.post('/register', authenticateToken, adminOnly, async (req, res) => {
       bio: bio || null
     });
 
-    // CREATE NOTIFICATION
+    // NOTIFICATION - USER CREATED
     await notificationHelpers.userCreated(newUser.name, req.user.id);
 
     res.status(201).json({
@@ -81,22 +80,21 @@ router.post('/register', authenticateToken, adminOnly, async (req, res) => {
     });
   } catch (error) {
     console.error('Register error:', error);
-    
-    // Handle Sequelize validation errors
+
     if (error.name === 'SequelizeValidationError') {
       return res.status(400).json({
         success: false,
         message: error.errors.map(e => e.message).join(', ')
       });
     }
-    
+
     if (error.name === 'SequelizeUniqueConstraintError') {
       return res.status(400).json({
         success: false,
         message: 'Username or email already exists'
       });
     }
-    
+
     res.status(500).json({
       success: false,
       message: 'Registration failed',
@@ -105,7 +103,9 @@ router.post('/register', authenticateToken, adminOnly, async (req, res) => {
   }
 });
 
-// POST /api/auth/login - Login user
+// ------------------------------
+// LOGIN
+// ------------------------------
 router.post('/login', async (req, res) => {
   try {
     const { email, password } = req.body;
@@ -161,7 +161,6 @@ router.post('/login', async (req, res) => {
       }
     });
   } catch (error) {
-    console.error('Login error:', error);
     res.status(500).json({
       success: false,
       message: 'Login failed',
@@ -170,7 +169,9 @@ router.post('/login', async (req, res) => {
   }
 });
 
-// GET /api/auth/me - Get current user info
+// ------------------------------
+// GET CURRENT USER
+// ------------------------------
 router.get('/me', authenticateToken, async (req, res) => {
   try {
     res.json({
@@ -191,13 +192,14 @@ router.get('/me', authenticateToken, async (req, res) => {
   } catch (error) {
     res.status(500).json({
       success: false,
-      message: 'Failed to get user info',
-      error: error.message
+      message: 'Failed to get user info'
     });
   }
 });
 
-// PUT /api/auth/change-password - Change password
+// ------------------------------
+// CHANGE PASSWORD
+// ------------------------------
 router.put('/change-password', authenticateToken, async (req, res) => {
   try {
     const { currentPassword, newPassword } = req.body;
@@ -219,6 +221,9 @@ router.put('/change-password', authenticateToken, async (req, res) => {
 
     await req.user.update({ password: newPassword });
 
+    // NOTIFICATION - PASSWORD CHANGED
+    await notificationHelpers.passwordChanged(req.user.id);
+
     res.json({
       success: true,
       message: 'Password changed successfully'
@@ -232,20 +237,21 @@ router.put('/change-password', authenticateToken, async (req, res) => {
   }
 });
 
-// PUT /api/auth/profile - Update own profile
+// ------------------------------
+// UPDATE OWN PROFILE
+// ------------------------------
 router.put('/profile', authenticateToken, async (req, res) => {
   try {
     const { name, username, avatar, bio } = req.body;
 
-    // Check if username is taken by another user
     if (username && username !== req.user.username) {
-      const existingUser = await User.findOne({ 
-        where: { 
+      const existingUser = await User.findOne({
+        where: {
           username,
-          id: { [require('sequelize').Op.ne]: req.user.id }
-        } 
+          id: { [Op.ne]: req.user.id }
+        }
       });
-      
+
       if (existingUser) {
         return res.status(400).json({
           success: false,
@@ -267,13 +273,6 @@ router.put('/profile', authenticateToken, async (req, res) => {
       data: req.user
     });
   } catch (error) {
-    if (error.name === 'SequelizeValidationError') {
-      return res.status(400).json({
-        success: false,
-        message: error.errors.map(e => e.message).join(', ')
-      });
-    }
-    
     res.status(500).json({
       success: false,
       message: 'Failed to update profile',
@@ -282,7 +281,9 @@ router.put('/profile', authenticateToken, async (req, res) => {
   }
 });
 
-// GET /api/auth/users - Get all users (admin only)
+// ------------------------------
+// GET ALL USERS (ADMIN ONLY)
+// ------------------------------
 router.get('/users', authenticateToken, adminOnly, async (req, res) => {
   try {
     const users = await User.findAll({
@@ -296,18 +297,18 @@ router.get('/users', authenticateToken, adminOnly, async (req, res) => {
   } catch (error) {
     res.status(500).json({
       success: false,
-      message: 'Failed to get users',
-      error: error.message
+      message: 'Failed to get users'
     });
   }
 });
 
-// GET /api/auth/users/:id - Get user by ID (admin only)
+// ------------------------------
+// GET USER BY ID (ADMIN ONLY)
+// ------------------------------
 router.get('/users/:id', authenticateToken, adminOnly, async (req, res) => {
   try {
-    const { id } = req.params;
-    
-    const user = await User.findByPk(id);
+    const user = await User.findByPk(req.params.id);
+
     if (!user) {
       return res.status(404).json({
         success: false,
@@ -322,19 +323,19 @@ router.get('/users/:id', authenticateToken, adminOnly, async (req, res) => {
   } catch (error) {
     res.status(500).json({
       success: false,
-      message: 'Failed to get user',
-      error: error.message
+      message: 'Failed to get user'
     });
   }
 });
 
-// PUT /api/auth/users/:id - Update user (admin only)
+// ------------------------------
+// UPDATE USER (ADMIN ONLY)
+// ------------------------------
 router.put('/users/:id', authenticateToken, adminOnly, async (req, res) => {
   try {
-    const { id } = req.params;
     const { username, name, email, role, isActive, avatar, bio } = req.body;
 
-    const user = await User.findByPk(id);
+    const user = await User.findByPk(req.params.id);
     if (!user) {
       return res.status(404).json({
         success: false,
@@ -342,16 +343,15 @@ router.put('/users/:id', authenticateToken, adminOnly, async (req, res) => {
       });
     }
 
-    // Check if username is taken by another user
     if (username && username !== user.username) {
-      const existingUser = await User.findOne({ 
-        where: { 
+      const existingUsername = await User.findOne({
+        where: {
           username,
-          id: { [require('sequelize').Op.ne]: id }
-        } 
+          id: { [Op.ne]: user.id }
+        }
       });
-      
-      if (existingUser) {
+
+      if (existingUsername) {
         return res.status(400).json({
           success: false,
           message: 'Username already taken'
@@ -359,16 +359,15 @@ router.put('/users/:id', authenticateToken, adminOnly, async (req, res) => {
       }
     }
 
-    // Check if email is taken by another user
     if (email && email !== user.email) {
-      const existingUser = await User.findOne({ 
-        where: { 
+      const existingEmail = await User.findOne({
+        where: {
           email,
-          id: { [require('sequelize').Op.ne]: id }
-        } 
+          id: { [Op.ne]: user.id }
+        }
       });
-      
-      if (existingUser) {
+
+      if (existingEmail) {
         return res.status(400).json({
           success: false,
           message: 'Email already taken'
@@ -386,7 +385,7 @@ router.put('/users/:id', authenticateToken, adminOnly, async (req, res) => {
       bio: bio !== undefined ? bio : user.bio
     });
 
-    // CREATE NOTIFICATION
+    // NOTIFICATION
     await notificationHelpers.userUpdated(user.name, req.user.id);
 
     res.json({
@@ -395,13 +394,6 @@ router.put('/users/:id', authenticateToken, adminOnly, async (req, res) => {
       data: user
     });
   } catch (error) {
-    if (error.name === 'SequelizeValidationError') {
-      return res.status(400).json({
-        success: false,
-        message: error.errors.map(e => e.message).join(', ')
-      });
-    }
-    
     res.status(500).json({
       success: false,
       message: 'Failed to update user',
@@ -410,7 +402,9 @@ router.put('/users/:id', authenticateToken, adminOnly, async (req, res) => {
   }
 });
 
-// DELETE /api/auth/users/:id - Delete user (admin only)
+// ------------------------------
+// DELETE USER (ADMIN ONLY)
+// ------------------------------
 router.delete('/users/:id', authenticateToken, adminOnly, async (req, res) => {
   try {
     const { id } = req.params;
@@ -433,8 +427,8 @@ router.delete('/users/:id', authenticateToken, adminOnly, async (req, res) => {
     const userName = user.name;
     await user.destroy();
 
-    // CREATE NOTIFICATION
-    await notificationHelpers.userUpdated(null, `User "${userName}" deleted`, req.user.id);
+    // NOTIFICATION
+    await notificationHelpers.userDeleted(userName, req.user.id);
 
     res.json({
       success: true,
@@ -449,7 +443,9 @@ router.delete('/users/:id', authenticateToken, adminOnly, async (req, res) => {
   }
 });
 
-// POST /api/auth/users/bulk-delete - Bulk delete users (admin only)
+// ------------------------------
+// BULK DELETE USERS
+// ------------------------------
 router.post('/users/bulk-delete', authenticateToken, adminOnly, async (req, res) => {
   try {
     const { ids } = req.body;
@@ -461,7 +457,6 @@ router.post('/users/bulk-delete', authenticateToken, adminOnly, async (req, res)
       });
     }
 
-    // Prevent deleting own account
     if (ids.includes(req.user.id)) {
       return res.status(400).json({
         success: false,
@@ -473,8 +468,8 @@ router.post('/users/bulk-delete', authenticateToken, adminOnly, async (req, res)
       where: { id: ids }
     });
 
-    // CREATE NOTIFICATION
-    await notificationHelpers.userUpdated(null, `${deletedCount} user(s) deleted`, req.user.id);
+    // NOTIFICATION
+    await notificationHelpers.usersBulkDeleted(deletedCount, req.user.id);
 
     res.json({
       success: true,

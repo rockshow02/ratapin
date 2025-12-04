@@ -12,6 +12,7 @@ const {
 } = require('../utils/pagination');
 
 const router = express.Router();
+const notificationHelpers = require('../utils/notificationHelper');
 
 // GET /api/products - Get all products with pagination & advanced filters
 router.get('/', async (req, res) => {
@@ -306,6 +307,12 @@ router.post('/', authenticateToken, authorizeRole('admin', 'editor'), async (req
       updatedBy: req.user.id
     });
 
+    await notificationHelpers.productCreated(
+      newProduct.id,
+      newProduct.name,
+      req.user.id
+    );
+
     res.status(201).json({
       success: true,
       message: 'Product created successfully',
@@ -363,6 +370,12 @@ router.post('/:id/duplicate', authenticateToken, authorizeRole('admin', 'editor'
 
     const duplicateProduct = await Product.create(duplicateData);
 
+    await notificationHelpers.productCreated(
+      duplicateProduct.id,
+      duplicateProduct.name,
+      req.user.id
+    );
+
     res.status(201).json({
       success: true,
       message: 'Product duplicated successfully',
@@ -395,6 +408,12 @@ router.put('/:id', authenticateToken, authorizeRole('admin', 'editor'), async (r
     updateData.updatedBy = req.user.id;
 
     await product.update(updateData);
+
+    await notificationHelpers.productUpdated(
+      product.id,
+      product.name,
+      req.user.id
+    );
 
     res.json({
       success: true,
@@ -434,6 +453,13 @@ router.patch('/:id/publish', authenticateToken, authorizeRole('admin', 'editor')
       updatedBy: req.user.id
     });
 
+    await notificationHelpers.productStatusChanged(
+      product.id,
+      product.name,
+      'published',
+      req.user.id
+    );
+
     res.json({
       success: true,
       message: 'Product published successfully',
@@ -465,6 +491,13 @@ router.patch('/:id/unpublish', authenticateToken, authorizeRole('admin', 'editor
       status: 'draft',
       updatedBy: req.user.id
     });
+
+    await notificationHelpers.productStatusChanged(
+      product.id,
+      product.name,
+      'draft',
+      req.user.id
+    );
 
     res.json({
       success: true,
@@ -519,6 +552,13 @@ router.patch('/:id/stock', authenticateToken, authorizeRole('admin', 'editor'), 
       updatedBy: req.user.id
     });
 
+    await notificationHelpers.productStockUpdated(
+      product.id,
+      product.name,
+      newStock,
+      req.user.id
+    );
+
     res.json({
       success: true,
       message: 'Stock updated successfully',
@@ -548,6 +588,11 @@ router.post('/bulk-delete', authenticateToken, authorizeRole('admin'), async (re
     const deletedCount = await Product.destroy({
       where: { id: ids }
     });
+
+    await notificationHelpers.productBulkDeleted(
+      ids,
+      req.user.id
+    );
 
     res.json({
       success: true,
@@ -590,6 +635,11 @@ router.post('/bulk-update', authenticateToken, authorizeRole('admin', 'editor'),
       { where: { id: ids } }
     );
 
+    await notificationHelpers.productBulkUpdated(
+      ids,
+      req.user.id
+    );
+
     res.json({
       success: true,
       message: `${updatedCount} product(s) updated successfully`,
@@ -618,6 +668,12 @@ router.delete('/:id', authenticateToken, authorizeRole('admin'), async (req, res
     }
 
     await product.destroy();
+
+    await notificationHelpers.productDeleted(
+      product.id,
+      product.name,
+      req.user.id
+    );
 
     res.json({
       success: true,

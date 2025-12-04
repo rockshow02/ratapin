@@ -1,13 +1,16 @@
-// pages/categories/CategoryList.jsx
+// pages/categories/CategoryList.jsx - WITH RBAC
 import React, { useState, useEffect } from 'react';
 import { toast } from 'react-toastify';
 import categoryService from '../../services/categoryService';
+import usePermission from '../../hooks/usePermission';
 import { 
   FiPlus, FiEdit2, FiTrash2, FiChevronRight, FiChevronDown,
-  FiFolder, FiFolderPlus, FiPackage, FiX, FiImage
+  FiFolder, FiFolderPlus, FiPackage, FiX, FiLock
 } from 'react-icons/fi';
 
 const CategoryList = () => {
+  const { canCreate, canUpdate, canDelete, isViewer } = usePermission('category');
+
   const [categories, setCategories] = useState([]);
   const [treeData, setTreeData] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -32,35 +35,40 @@ const CategoryList = () => {
     fetchCategories();
   }, []);
 
-const fetchCategories = async () => {
-  try {
-    setLoading(true);
-    console.log('Fetching categories...');
-    
-    const [flatResponse, treeResponse] = await Promise.all([
-      categoryService.getAll(),
-      categoryService.getTree()
-    ]);
-    
-    console.log('Flat response:', flatResponse);
-    console.log('Tree response:', treeResponse);
-    
-    setCategories(flatResponse.data || []);
-    setTreeData(treeResponse.data || []);
-    
-    // Auto-expand root nodes
-    const rootIds = (treeResponse.data || []).map(cat => cat.id);
-    setExpandedNodes(new Set(rootIds));
-  } catch (error) {
-    console.error('Fetch error:', error);
-    toast.error('Failed to fetch categories');
-  } finally {
-    setLoading(false);
-  }
-};
-
+  const fetchCategories = async () => {
+    try {
+      setLoading(true);
+      
+      const [flatResponse, treeResponse] = await Promise.all([
+        categoryService.getAll(),
+        categoryService.getTree()
+      ]);
+      
+      setCategories(flatResponse.data || []);
+      setTreeData(treeResponse.data || []);
+      
+      // Auto-expand root nodes
+      const rootIds = (treeResponse.data || []).map(cat => cat.id);
+      setExpandedNodes(new Set(rootIds));
+    } catch (error) {
+      console.error('Fetch error:', error);
+      toast.error('Failed to fetch categories');
+    } finally {
+      setLoading(false);
+    }
+  };
 
   const handleOpenModal = (category = null, parentId = null) => {
+    // Check permission
+    if (!canCreate && !category) {
+      toast.error('You do not have permission to create categories');
+      return;
+    }
+    if (!canUpdate && category) {
+      toast.error('You do not have permission to edit categories');
+      return;
+    }
+
     if (category) {
       setEditingCategory(category);
       setFormData({
@@ -123,6 +131,11 @@ const fetchCategories = async () => {
   };
 
   const handleDelete = async (categoryId, categoryName) => {
+    if (!canDelete) {
+      toast.error('You do not have permission to delete categories');
+      return;
+    }
+
     if (!window.confirm(`Delete category "${categoryName}"?`)) return;
 
     try {
@@ -166,9 +179,7 @@ const fetchCategories = async () => {
     return (
       <div key={category.id}>
         <div
-          className={`flex items-center justify-between p-3 hover:bg-gray-50 rounded-lg ${
-            level > 0 ? 'ml-' + (level * 6) : ''
-          }`}
+          className={`flex items-center justify-between p-3 hover:bg-gray-50 rounded-lg`}
           style={{ marginLeft: `${level * 24}px` }}
         >
           <div className="flex items-center flex-1">
@@ -193,7 +204,7 @@ const fetchCategories = async () => {
               <img
                 src={category.image}
                 alt={category.name}
-                className="w-8 h-8 rounded object-cover mr-3"
+                className="object-cover w-8 h-8 mr-3 rounded"
               />
             ) : (
               <div
@@ -239,25 +250,40 @@ const fetchCategories = async () => {
           </div>
 
           {/* Actions */}
-          <div className="flex items-center space-x-2 ml-4">
+          <div className="flex items-center ml-4 space-x-2">
             <button
               onClick={() => handleOpenModal(null, category.id)}
-              className="p-1.5 text-green-600 hover:bg-green-50 rounded"
-              title="Add subcategory"
+              disabled={!canCreate}
+              className={`p-1.5 rounded ${
+                canCreate
+                  ? 'text-green-600 hover:bg-green-50'
+                  : 'text-gray-400 cursor-not-allowed'
+              }`}
+              title={canCreate ? 'Add subcategory' : 'No permission'}
             >
               <FiFolderPlus className="w-4 h-4" />
             </button>
             <button
               onClick={() => handleOpenModal(category)}
-              className="p-1.5 text-indigo-600 hover:bg-indigo-50 rounded"
-              title="Edit"
+              disabled={!canUpdate}
+              className={`p-1.5 rounded ${
+                canUpdate
+                  ? 'text-indigo-600 hover:bg-indigo-50'
+                  : 'text-gray-400 cursor-not-allowed'
+              }`}
+              title={canUpdate ? 'Edit' : 'No permission'}
             >
               <FiEdit2 className="w-4 h-4" />
             </button>
             <button
               onClick={() => handleDelete(category.id, category.name)}
-              className="p-1.5 text-red-600 hover:bg-red-50 rounded"
-              title="Delete"
+              disabled={!canDelete}
+              className={`p-1.5 rounded ${
+                canDelete
+                  ? 'text-red-600 hover:bg-red-50'
+                  : 'text-gray-400 cursor-not-allowed'
+              }`}
+              title={canDelete ? 'Delete' : 'No permission'}
             >
               <FiTrash2 className="w-4 h-4" />
             </button>
@@ -277,41 +303,59 @@ const fetchCategories = async () => {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="bg-white rounded-lg shadow p-6">
-        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+      <div className="p-6 bg-white rounded-lg shadow">
+        <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
           <div>
             <h1 className="text-2xl font-bold text-gray-900">Category Management</h1>
-            <p className="mt-1 text-gray-600">Organize products with hierarchical categories</p>
+            <p className="mt-1 text-gray-600">
+              Organize products with hierarchical categories
+              {isViewer && (
+                <span className="ml-2 text-xs font-semibold text-amber-600">
+                  (View Only - You cannot create or edit)
+                </span>
+              )}
+            </p>
           </div>
-          <button
-            onClick={() => handleOpenModal()}
-            className="flex items-center justify-center px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 transition-colors"
-          >
-            <FiPlus className="mr-2" />
-            Add Root Category
-          </button>
+          {canCreate ? (
+            <button
+              onClick={() => handleOpenModal()}
+              className="flex items-center justify-center px-4 py-2 text-white transition-colors bg-indigo-600 rounded-lg hover:bg-indigo-700"
+            >
+              <FiPlus className="mr-2" />
+              Add Root Category
+            </button>
+          ) : (
+            <button
+              disabled
+              className="flex items-center justify-center px-4 py-2 text-gray-500 bg-gray-300 rounded-lg cursor-not-allowed"
+              title="You don't have permission to create categories"
+            >
+              <FiLock className="mr-2" />
+              Add Root Category
+            </button>
+          )}
         </div>
       </div>
 
       {/* Stats */}
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-        <div className="bg-white rounded-lg shadow p-4">
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-4">
+        <div className="p-4 bg-white rounded-lg shadow">
           <p className="text-sm text-gray-600">Total Categories</p>
           <p className="text-2xl font-bold text-gray-900">{categories.length}</p>
         </div>
-        <div className="bg-white rounded-lg shadow p-4">
+        <div className="p-4 bg-white rounded-lg shadow">
           <p className="text-sm text-gray-600">Root Categories</p>
           <p className="text-2xl font-bold text-indigo-600">
             {categories.filter(c => !c.parentId).length}
           </p>
         </div>
-        <div className="bg-white rounded-lg shadow p-4">
+        <div className="p-4 bg-white rounded-lg shadow">
           <p className="text-sm text-gray-600">Featured</p>
           <p className="text-2xl font-bold text-yellow-600">
             {categories.filter(c => c.isFeatured).length}
           </p>
         </div>
-        <div className="bg-white rounded-lg shadow p-4">
+        <div className="p-4 bg-white rounded-lg shadow">
           <p className="text-sm text-gray-600">Active</p>
           <p className="text-2xl font-bold text-green-600">
             {categories.filter(c => c.isActive).length}
@@ -320,26 +364,28 @@ const fetchCategories = async () => {
       </div>
 
       {/* Category Tree */}
-      <div className="bg-white rounded-lg shadow overflow-hidden">
+      <div className="overflow-hidden bg-white rounded-lg shadow">
         <div className="p-4 border-b border-gray-200 bg-gray-50">
           <h2 className="font-semibold text-gray-900">Category Hierarchy</h2>
         </div>
 
         {loading ? (
           <div className="p-12 text-center">
-            <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-indigo-600 mx-auto"></div>
+            <div className="w-12 h-12 mx-auto border-b-2 border-indigo-600 rounded-full animate-spin"></div>
             <p className="mt-4 text-gray-600">Loading categories...</p>
           </div>
         ) : treeData.length === 0 ? (
           <div className="p-12 text-center">
-            <FiFolder className="mx-auto h-12 w-12 text-gray-300" />
+            <FiFolder className="w-12 h-12 mx-auto text-gray-300" />
             <p className="mt-4 text-gray-600">No categories yet</p>
-            <button
-              onClick={() => handleOpenModal()}
-              className="mt-4 text-indigo-600 hover:text-indigo-700 font-medium"
-            >
-              Create your first category
-            </button>
+            {canCreate && (
+              <button
+                onClick={() => handleOpenModal()}
+                className="mt-4 font-medium text-indigo-600 hover:text-indigo-700"
+              >
+                Create your first category
+              </button>
+            )}
           </div>
         ) : (
           <div className="p-4">
@@ -350,9 +396,9 @@ const fetchCategories = async () => {
 
       {/* Modal */}
       {showModal && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black bg-opacity-50">
           <div className="bg-white rounded-lg shadow-xl max-w-2xl w-full max-h-[90vh] overflow-y-auto">
-            <div className="sticky top-0 bg-white border-b border-gray-200 px-6 py-4 flex items-center justify-between">
+            <div className="sticky top-0 flex items-center justify-between px-6 py-4 bg-white border-b border-gray-200">
               <h3 className="text-lg font-semibold text-gray-900">
                 {editingCategory ? 'Edit Category' : 'Add New Category'}
               </h3>
@@ -368,7 +414,7 @@ const fetchCategories = async () => {
               {/* Basic Info */}
               <div className="grid grid-cols-2 gap-4">
                 <div className="col-span-2">
-                  <label className="block text-sm font-medium text-gray-700 mb-2">
+                  <label className="block mb-2 text-sm font-medium text-gray-700">
                     Category Name *
                   </label>
                   <input
@@ -382,7 +428,7 @@ const fetchCategories = async () => {
                 </div>
 
                 <div className="col-span-2">
-                  <label className="block text-sm font-medium text-gray-700 mb-2">
+                  <label className="block mb-2 text-sm font-medium text-gray-700">
                     Slug
                   </label>
                   <input
@@ -398,7 +444,7 @@ const fetchCategories = async () => {
                 </div>
 
                 <div className="col-span-2">
-                  <label className="block text-sm font-medium text-gray-700 mb-2">
+                  <label className="block mb-2 text-sm font-medium text-gray-700">
                     Parent Category
                   </label>
                   <select
@@ -422,7 +468,7 @@ const fetchCategories = async () => {
                 </div>
 
                 <div className="col-span-2">
-                  <label className="block text-sm font-medium text-gray-700 mb-2">
+                  <label className="block mb-2 text-sm font-medium text-gray-700">
                     Description
                   </label>
                   <textarea
@@ -435,7 +481,7 @@ const fetchCategories = async () => {
                 </div>
 
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">
+                  <label className="block mb-2 text-sm font-medium text-gray-700">
                     Icon/Emoji
                   </label>
                   <input
@@ -448,7 +494,7 @@ const fetchCategories = async () => {
                 </div>
 
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">
+                  <label className="block mb-2 text-sm font-medium text-gray-700">
                     Color
                   </label>
                   <input
@@ -460,7 +506,7 @@ const fetchCategories = async () => {
                 </div>
 
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">
+                  <label className="block mb-2 text-sm font-medium text-gray-700">
                     Display Order
                   </label>
                   <input
@@ -480,7 +526,7 @@ const fetchCategories = async () => {
                     type="checkbox"
                     checked={formData.isActive}
                     onChange={(e) => setFormData({ ...formData, isActive: e.target.checked })}
-                    className="h-4 w-4 text-indigo-600 focus:ring-indigo-500 border-gray-300 rounded"
+                    className="w-4 h-4 text-indigo-600 border-gray-300 rounded focus:ring-indigo-500"
                   />
                   <span className="ml-2 text-sm text-gray-700">Active</span>
                 </label>
@@ -489,7 +535,7 @@ const fetchCategories = async () => {
                     type="checkbox"
                     checked={formData.isFeatured}
                     onChange={(e) => setFormData({ ...formData, isFeatured: e.target.checked })}
-                    className="h-4 w-4 text-indigo-600 focus:ring-indigo-500 border-gray-300 rounded"
+                    className="w-4 h-4 text-indigo-600 border-gray-300 rounded focus:ring-indigo-500"
                   />
                   <span className="ml-2 text-sm text-gray-700">Featured</span>
                 </label>
@@ -500,13 +546,13 @@ const fetchCategories = async () => {
                 <button
                   type="button"
                   onClick={handleCloseModal}
-                  className="px-4 py-2 border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50"
+                  className="px-4 py-2 text-gray-700 border border-gray-300 rounded-lg hover:bg-gray-50"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700"
+                  className="px-4 py-2 text-white bg-indigo-600 rounded-lg hover:bg-indigo-700"
                 >
                   {editingCategory ? 'Update Category' : 'Create Category'}
                 </button>

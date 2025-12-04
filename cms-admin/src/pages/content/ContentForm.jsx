@@ -50,25 +50,46 @@ const ContentForm = () => {
     }
   };
 
-  const handleImageUpload = async (e) => {
-    const files = e.target.files;
-    if (!files || files.length === 0) return;
+  // const handleImageUpload = async (e) => {
+  //   const files = e.target.files;
+  //   if (!files || files.length === 0) return;
 
-    try {
-      setUploadingImage(true);
-      const response = await uploadService.uploadMultiple(files, 'content');
+  //   try {
+  //     setUploadingImage(true);
+  //     const response = await uploadService.uploadMultiple(files, 'content');
       
-      if (response.success) {
-        const newImages = response.data.map(img => img.url);
-        setImages([...images, ...newImages]);
-        toast.success(`${files.length} image(s) uploaded successfully`);
+  //     if (response.success) {
+  //       const newImages = response.files.map(img => img.url);
+  //       setImages([...images, ...newImages]);
+  //       toast.success(`${files.length} image(s) uploaded successfully`);
+  //     }
+  //   } catch (error) {
+  //     toast.error(error.message || 'Failed to upload images');
+  //   } finally {
+  //     setUploadingImage(false);
+  //   }
+  // };
+
+
+  const handleImageUpload = async (e) => {
+      const files = e.target.files;
+      if (!files || files.length === 0) return;
+
+      try {
+        setUploadingImage(true);
+        const response = await uploadService.uploadMultiple(files, 'content');
+
+        if (response.success) {
+          const newImages = response.files.map(img => img.url);
+          setImages([...images, ...newImages]);
+          toast.success(`${files.length} image(s) uploaded successfully`);
+        }
+      } catch (error) {
+        toast.error(error.message || 'Failed to upload images');
+      } finally {
+        setUploadingImage(false);
       }
-    } catch (error) {
-      toast.error(error.message || 'Failed to upload images');
-    } finally {
-      setUploadingImage(false);
-    }
-  };
+    };
 
   const removeImage = (index) => {
     const newImages = images.filter((_, i) => i !== index);
@@ -111,7 +132,7 @@ const ContentForm = () => {
     return (
       <div className="flex items-center justify-center min-h-screen">
         <div className="text-center">
-          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-indigo-600 mx-auto"></div>
+          <div className="w-12 h-12 mx-auto border-b-2 border-indigo-600 rounded-full animate-spin"></div>
           <p className="mt-4 text-gray-600">Loading content...</p>
         </div>
       </div>
@@ -121,7 +142,7 @@ const ContentForm = () => {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="bg-white rounded-lg shadow p-6">
+      <div className="p-6 bg-white rounded-lg shadow">
         <div className="flex items-center justify-between">
           <div className="flex items-center space-x-4">
             <button
@@ -145,13 +166,13 @@ const ContentForm = () => {
       {/* Form */}
       <form onSubmit={handleSubmit(onSubmit)} className="space-y-6">
         {/* Basic Info */}
-        <div className="bg-white rounded-lg shadow p-6">
-          <h2 className="text-lg font-semibold text-gray-900 mb-4">Basic Information</h2>
+        <div className="p-6 bg-white rounded-lg shadow">
+          <h2 className="mb-4 text-lg font-semibold text-gray-900">Basic Information</h2>
           
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+          <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
             {/* Section */}
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-2">
+              <label className="block mb-2 text-sm font-medium text-gray-700">
                 Section <span className="text-red-500">*</span>
               </label>
               <select
@@ -172,7 +193,7 @@ const ContentForm = () => {
 
             {/* Status */}
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-2">
+              <label className="block mb-2 text-sm font-medium text-gray-700">
                 Status
               </label>
               <select
@@ -186,7 +207,7 @@ const ContentForm = () => {
 
             {/* Title */}
             <div className="md:col-span-2">
-              <label className="block text-sm font-medium text-gray-700 mb-2">
+              <label className="block mb-2 text-sm font-medium text-gray-700">
                 Title
               </label>
               <input
@@ -199,7 +220,7 @@ const ContentForm = () => {
 
             {/* Subtitle */}
             <div className="md:col-span-2">
-              <label className="block text-sm font-medium text-gray-700 mb-2">
+              <label className="block mb-2 text-sm font-medium text-gray-700">
                 Subtitle
               </label>
               <input
@@ -212,7 +233,7 @@ const ContentForm = () => {
 
             {/* Description */}
             <div className="md:col-span-2">
-              <label className="block text-sm font-medium text-gray-700 mb-2">
+              <label className="block mb-2 text-sm font-medium text-gray-700">
                 Description
               </label>
               <textarea
@@ -226,14 +247,14 @@ const ContentForm = () => {
         </div>
 
         {/* Images */}
-        <div className="bg-white rounded-lg shadow p-6">
-          <h2 className="text-lg font-semibold text-gray-900 mb-4">Images</h2>
+        <div className="p-6 bg-white rounded-lg shadow">
+          <h2 className="mb-4 text-lg font-semibold text-gray-900">Images</h2>
 
           {/* Upload Button */}
           <div className="mb-4">
-            <label className="flex items-center justify-center w-full px-4 py-6 border-2 border-dashed border-gray-300 rounded-lg cursor-pointer hover:border-indigo-500 transition-colors">
+            <label className="flex items-center justify-center w-full px-4 py-6 transition-colors border-2 border-gray-300 border-dashed rounded-lg cursor-pointer hover:border-indigo-500">
               <div className="text-center">
-                <FiUpload className="mx-auto h-12 w-12 text-gray-400" />
+                <FiUpload className="w-12 h-12 mx-auto text-gray-400" />
                 <p className="mt-2 text-sm text-gray-600">
                   {uploadingImage ? 'Uploading...' : 'Click to upload images'}
                 </p>
@@ -252,13 +273,13 @@ const ContentForm = () => {
 
           {/* Image Preview */}
           {images.length > 0 && (
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+            <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
               {images.map((image, index) => (
                 <div key={index} className="relative group">
                   <img
                     src={image}
                     alt={`Preview ${index + 1}`}
-                    className="w-full h-32 object-cover rounded-lg"
+                    className="object-cover w-full h-32 rounded-lg"
                     onError={(e) => {
                       console.error('Failed to load image:', image);
                       e.target.src = 'https://via.placeholder.com/150?text=Image+Error';
@@ -267,7 +288,7 @@ const ContentForm = () => {
                   <button
                     type="button"
                     onClick={() => removeImage(index)}
-                    className="absolute top-2 right-2 bg-red-500 text-white p-1 rounded-full opacity-0 group-hover:opacity-100 transition-opacity"
+                    className="absolute p-1 text-white transition-opacity bg-red-500 rounded-full opacity-0 top-2 right-2 group-hover:opacity-100"
                   >
                     <FiX />
                   </button>
@@ -277,27 +298,27 @@ const ContentForm = () => {
           )}
 
           {images.length === 0 && (
-            <div className="text-center py-8 text-gray-500">
-              <FiImage className="mx-auto h-12 w-12 text-gray-300" />
+            <div className="py-8 text-center text-gray-500">
+              <FiImage className="w-12 h-12 mx-auto text-gray-300" />
               <p className="mt-2">No images uploaded yet</p>
             </div>
           )}
         </div>
 
         {/* Submit Buttons */}
-        <div className="bg-white rounded-lg shadow p-6">
+        <div className="p-6 bg-white rounded-lg shadow">
           <div className="flex justify-end space-x-4">
             <button
               type="button"
               onClick={() => navigate('/content')}
-              className="px-6 py-2 border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50 transition-colors"
+              className="px-6 py-2 text-gray-700 transition-colors border border-gray-300 rounded-lg hover:bg-gray-50"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={loading}
-              className="flex items-center px-6 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+              className="flex items-center px-6 py-2 text-white transition-colors bg-indigo-600 rounded-lg hover:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <FiSave className="mr-2" />
               {loading ? 'Saving...' : (isEdit ? 'Update Content' : 'Create Content')}

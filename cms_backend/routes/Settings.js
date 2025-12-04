@@ -1,17 +1,21 @@
-// routes/Settings.js - WITH NOTIFICATIONS
+// routes/Settings.js - COMPLETE VERSION WITH NOTIFICATIONS
 const express = require('express');
 const router = express.Router();
 const Settings = require('../models/Settings');
 const { authenticateToken, adminOnly } = require('../middleware/Auth');
 const notificationHelpers = require('../utils/notificationHelper');
 
-// @route   GET /api/settings
-// @desc    Get settings (public access for site info)
-// @access  Public
+/**
+ * =============================================================
+ * GET PUBLIC & ADMIN SETTINGS
+ * =============================================================
+ */
+
+// Public – only general + social + SEO basic fields
 router.get('/', async (req, res) => {
   try {
     const settings = await Settings.getSettings();
-    
+
     const publicSettings = {
       general: settings.general,
       social: settings.social,
@@ -36,13 +40,11 @@ router.get('/', async (req, res) => {
   }
 });
 
-// @route   GET /api/settings/admin
-// @desc    Get all settings (for admin panel)
-// @access  Private (Admin only)
+// Admin – full settings
 router.get('/admin', authenticateToken, adminOnly, async (req, res) => {
   try {
     const settings = await Settings.getSettings();
-    
+
     res.json({
       success: true,
       data: settings
@@ -57,15 +59,18 @@ router.get('/admin', authenticateToken, adminOnly, async (req, res) => {
   }
 });
 
-// @route   PUT /api/settings
-// @desc    Update settings
-// @access  Private (Admin only)
+/**
+ * =============================================================
+ * UPDATE MAIN SETTINGS
+ * =============================================================
+ */
+
+// PUT /api/settings
 router.put('/', authenticateToken, adminOnly, async (req, res) => {
   try {
     const updates = req.body;
     const settings = await Settings.updateSettings(updates, req.user.id);
 
-    // CREATE NOTIFICATION
     await notificationHelpers.settingsUpdated('General', req.user.id);
 
     res.json({
@@ -83,21 +88,28 @@ router.put('/', authenticateToken, adminOnly, async (req, res) => {
   }
 });
 
-// @route   PUT /api/settings/general
-// @desc    Update general settings only
-// @access  Private (Admin only)
+/**
+ * =============================================================
+ * UPDATE EACH SETTINGS SECTION
+ * =============================================================
+ */
+
+// Helper to find or create settings row
+async function getOrCreateSettingRow() {
+  let settings = await Settings.findOne();
+  if (!settings) settings = await Settings.create({});
+  return settings;
+}
+
+// GENERAL
 router.put('/general', authenticateToken, adminOnly, async (req, res) => {
   try {
-    let settings = await Settings.findOne();
-    if (!settings) {
-      settings = await Settings.create({});
-    }
+    let settings = await getOrCreateSettingRow();
 
     settings.general = { ...settings.general, ...req.body };
     settings.updatedBy = req.user.id;
     await settings.save();
 
-    // CREATE NOTIFICATION
     await notificationHelpers.settingsUpdated('General', req.user.id);
 
     res.json({
@@ -115,21 +127,15 @@ router.put('/general', authenticateToken, adminOnly, async (req, res) => {
   }
 });
 
-// @route   PUT /api/settings/social
-// @desc    Update social media settings only
-// @access  Private (Admin only)
+// SOCIAL
 router.put('/social', authenticateToken, adminOnly, async (req, res) => {
   try {
-    let settings = await Settings.findOne();
-    if (!settings) {
-      settings = await Settings.create({});
-    }
+    let settings = await getOrCreateSettingRow();
 
     settings.social = { ...settings.social, ...req.body };
     settings.updatedBy = req.user.id;
     await settings.save();
 
-    // CREATE NOTIFICATION
     await notificationHelpers.settingsUpdated('Social Media', req.user.id);
 
     res.json({
@@ -147,21 +153,15 @@ router.put('/social', authenticateToken, adminOnly, async (req, res) => {
   }
 });
 
-// @route   PUT /api/settings/seo
-// @desc    Update SEO settings only
-// @access  Private (Admin only)
+// SEO
 router.put('/seo', authenticateToken, adminOnly, async (req, res) => {
   try {
-    let settings = await Settings.findOne();
-    if (!settings) {
-      settings = await Settings.create({});
-    }
+    let settings = await getOrCreateSettingRow();
 
     settings.seo = { ...settings.seo, ...req.body };
     settings.updatedBy = req.user.id;
     await settings.save();
 
-    // CREATE NOTIFICATION
     await notificationHelpers.settingsUpdated('SEO', req.user.id);
 
     res.json({
@@ -179,21 +179,15 @@ router.put('/seo', authenticateToken, adminOnly, async (req, res) => {
   }
 });
 
-// @route   PUT /api/settings/media
-// @desc    Update media settings only
-// @access  Private (Admin only)
+// MEDIA SETTINGS
 router.put('/media', authenticateToken, adminOnly, async (req, res) => {
   try {
-    let settings = await Settings.findOne();
-    if (!settings) {
-      settings = await Settings.create({});
-    }
+    let settings = await getOrCreateSettingRow();
 
     settings.media = { ...settings.media, ...req.body };
     settings.updatedBy = req.user.id;
     await settings.save();
 
-    // CREATE NOTIFICATION
     await notificationHelpers.settingsUpdated('Media', req.user.id);
 
     res.json({
@@ -211,21 +205,15 @@ router.put('/media', authenticateToken, adminOnly, async (req, res) => {
   }
 });
 
-// @route   PUT /api/settings/system
-// @desc    Update system settings only
-// @access  Private (Admin only)
+// SYSTEM SETTINGS
 router.put('/system', authenticateToken, adminOnly, async (req, res) => {
   try {
-    let settings = await Settings.findOne();
-    if (!settings) {
-      settings = await Settings.create({});
-    }
+    let settings = await getOrCreateSettingRow();
 
     settings.system = { ...settings.system, ...req.body };
     settings.updatedBy = req.user.id;
     await settings.save();
 
-    // CREATE NOTIFICATION
     await notificationHelpers.settingsUpdated('System', req.user.id);
 
     res.json({
@@ -243,13 +231,17 @@ router.put('/system', authenticateToken, adminOnly, async (req, res) => {
   }
 });
 
-// @route   GET /api/settings/backup
-// @desc    Download settings backup as JSON
-// @access  Private (Admin only)
+/**
+ * =============================================================
+ * BACKUP, RESTORE, RESET SETTINGS
+ * =============================================================
+ */
+
+// BACKUP SETTINGS
 router.get('/backup', authenticateToken, adminOnly, async (req, res) => {
   try {
     const settings = await Settings.getSettings();
-    
+
     const backup = {
       timestamp: new Date().toISOString(),
       backupBy: req.user.email,
@@ -264,7 +256,7 @@ router.get('/backup', authenticateToken, adminOnly, async (req, res) => {
 
     res.setHeader('Content-Type', 'application/json');
     res.setHeader('Content-Disposition', `attachment; filename=settings-backup-${Date.now()}.json`);
-    
+
     res.json(backup);
   } catch (error) {
     console.error('Backup settings error:', error);
@@ -276,13 +268,11 @@ router.get('/backup', authenticateToken, adminOnly, async (req, res) => {
   }
 });
 
-// @route   POST /api/settings/restore
-// @desc    Restore settings from backup JSON
-// @access  Private (Admin only)
+// RESTORE SETTINGS
 router.post('/restore', authenticateToken, adminOnly, async (req, res) => {
   try {
     const { data } = req.body;
-    
+
     if (!data) {
       return res.status(400).json({
         success: false,
@@ -290,25 +280,17 @@ router.post('/restore', authenticateToken, adminOnly, async (req, res) => {
       });
     }
 
-    let settings = await Settings.findOne();
-    
-    if (!settings) {
-      settings = await Settings.create({
-        ...data,
-        updatedBy: req.user.id
-      });
-    } else {
-      if (data.general) settings.general = data.general;
-      if (data.social) settings.social = data.social;
-      if (data.seo) settings.seo = data.seo;
-      if (data.media) settings.media = data.media;
-      if (data.system) settings.system = data.system;
-      settings.updatedBy = req.user.id;
-      
-      await settings.save();
-    }
+    let settings = await getOrCreateSettingRow();
 
-    // CREATE NOTIFICATION
+    if (data.general) settings.general = data.general;
+    if (data.social) settings.social = data.social;
+    if (data.seo) settings.seo = data.seo;
+    if (data.media) settings.media = data.media;
+    if (data.system) settings.system = data.system;
+
+    settings.updatedBy = req.user.id;
+    await settings.save();
+
     await notificationHelpers.settingsUpdated('Settings Restored', req.user.id);
 
     res.json({
@@ -326,13 +308,11 @@ router.post('/restore', authenticateToken, adminOnly, async (req, res) => {
   }
 });
 
-// @route   POST /api/settings/reset
-// @desc    Reset settings to default
-// @access  Private (Admin only)
+// RESET DEFAULT SETTINGS
 router.post('/reset', authenticateToken, adminOnly, async (req, res) => {
   try {
-    let settings = await Settings.findOne();
-    
+    let settings = await getOrCreateSettingRow();
+
     const defaultSettings = {
       general: {
         siteName: 'RATAPIN CMS',
@@ -371,24 +351,16 @@ router.post('/reset', authenticateToken, adminOnly, async (req, res) => {
         maintenanceMessage: 'Site is under maintenance. Please check back later.'
       }
     };
-    
-    if (!settings) {
-      settings = await Settings.create({
-        ...defaultSettings,
-        updatedBy: req.user.id
-      });
-    } else {
-      settings.general = defaultSettings.general;
-      settings.social = defaultSettings.social;
-      settings.seo = defaultSettings.seo;
-      settings.media = defaultSettings.media;
-      settings.system = defaultSettings.system;
-      settings.updatedBy = req.user.id;
-      
-      await settings.save();
-    }
 
-    // CREATE NOTIFICATION
+    settings.general = defaultSettings.general;
+    settings.social = defaultSettings.social;
+    settings.seo = defaultSettings.seo;
+    settings.media = defaultSettings.media;
+    settings.system = defaultSettings.system;
+
+    settings.updatedBy = req.user.id;
+    await settings.save();
+
     await notificationHelpers.settingsUpdated('Settings Reset to Default', req.user.id);
 
     res.json({

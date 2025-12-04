@@ -5,18 +5,16 @@ const Notification = require('../models/Notification');
 const { User } = require('../models');
 const { authenticateToken } = require('../middleware/Auth');
 
-// @route   GET /api/notifications
-// @desc    Get all notifications for current user
-// @access  Private
+// =====================================================================
+// GET /api/notifications  → list notifications
+// =====================================================================
 router.get('/', authenticateToken, async (req, res) => {
   try {
-    const { limit = 20, unreadOnly = false } = req.query;
+    const limit = parseInt(req.query.limit || 20);
+    const unreadOnly = req.query.unreadOnly === 'true';
 
-    const whereClause = {};
-    
-    if (unreadOnly === 'true') {
-      whereClause.isRead = false;
-    }
+    const whereClause = { userId: req.user.id };
+    if (unreadOnly) whereClause.isRead = false;
 
     const notifications = await Notification.findAll({
       where: whereClause,
@@ -26,11 +24,11 @@ router.get('/', authenticateToken, async (req, res) => {
         attributes: ['id', 'name', 'email']
       }],
       order: [['createdAt', 'DESC']],
-      limit: parseInt(limit)
+      limit
     });
 
     const unreadCount = await Notification.count({
-      where: { isRead: false }
+      where: { isRead: false, userId: req.user.id }
     });
 
     res.json({
@@ -48,21 +46,18 @@ router.get('/', authenticateToken, async (req, res) => {
   }
 });
 
-// @route   GET /api/notifications/unread-count
-// @desc    Get unread notification count
-// @access  Private
+// =====================================================================
+// GET /api/notifications/unread-count
+// =====================================================================
 router.get('/unread-count', authenticateToken, async (req, res) => {
   try {
     const count = await Notification.count({
-      where: { isRead: false }
+      where: { isRead: false, userId: req.user.id }
     });
 
-    res.json({
-      success: true,
-      count
-    });
+    res.json({ success: true, count });
   } catch (error) {
-    console.error('Get unread count error:', error);
+    console.error('Unread count error:', error);
     res.status(500).json({
       success: false,
       message: 'Failed to get unread count',
@@ -71,55 +66,14 @@ router.get('/unread-count', authenticateToken, async (req, res) => {
   }
 });
 
-// @route   PATCH /api/notifications/:id/read
-// @desc    Mark notification as read
-// @access  Private
-router.patch('/:id/read', authenticateToken, async (req, res) => {
-  try {
-    const { id } = req.params;
-
-    const notification = await Notification.findByPk(id);
-    
-    if (!notification) {
-      return res.status(404).json({
-        success: false,
-        message: 'Notification not found'
-      });
-    }
-
-    await notification.update({
-      isRead: true,
-      readAt: new Date()
-    });
-
-    res.json({
-      success: true,
-      message: 'Notification marked as read',
-      data: notification
-    });
-  } catch (error) {
-    console.error('Mark read error:', error);
-    res.status(500).json({
-      success: false,
-      message: 'Failed to mark notification as read',
-      error: error.message
-    });
-  }
-});
-
-// @route   PATCH /api/notifications/mark-all-read
-// @desc    Mark all notifications as read
-// @access  Private
+// =====================================================================
+// PATCH /api/notifications/mark-all-read (⚠ harus sebelum /:id)
+// =====================================================================
 router.patch('/mark-all-read', authenticateToken, async (req, res) => {
   try {
     const [updatedCount] = await Notification.update(
-      { 
-        isRead: true,
-        readAt: new Date()
-      },
-      { 
-        where: { isRead: false }
-      }
+      { isRead: true, readAt: new Date() },
+      { where: { isRead: false, userId: req.user.id } }
     );
 
     res.json({
@@ -128,54 +82,22 @@ router.patch('/mark-all-read', authenticateToken, async (req, res) => {
       updatedCount
     });
   } catch (error) {
-    console.error('Mark all read error:', error);
+    console.error('Mark-all-read error:', error);
     res.status(500).json({
       success: false,
-      message: 'Failed to mark all as read',
+      message: 'Failed to mark all notifications as read',
       error: error.message
     });
   }
 });
 
-// @route   DELETE /api/notifications/:id
-// @desc    Delete notification
-// @access  Private
-router.delete('/:id', authenticateToken, async (req, res) => {
-  try {
-    const { id } = req.params;
-
-    const notification = await Notification.findByPk(id);
-    
-    if (!notification) {
-      return res.status(404).json({
-        success: false,
-        message: 'Notification not found'
-      });
-    }
-
-    await notification.destroy();
-
-    res.json({
-      success: true,
-      message: 'Notification deleted successfully'
-    });
-  } catch (error) {
-    console.error('Delete notification error:', error);
-    res.status(500).json({
-      success: false,
-      message: 'Failed to delete notification',
-      error: error.message
-    });
-  }
-});
-
-// @route   DELETE /api/notifications/clear-all
-// @desc    Clear all read notifications
-// @access  Private
+// =====================================================================
+// DELETE /api/notifications/clear-all (⚠ harus sebelum /:id)
+// =====================================================================
 router.delete('/clear-all', authenticateToken, async (req, res) => {
   try {
     const deletedCount = await Notification.destroy({
-      where: { isRead: true }
+      where: { isRead: true, userId: req.user.id }
     });
 
     res.json({
@@ -188,6 +110,90 @@ router.delete('/clear-all', authenticateToken, async (req, res) => {
     res.status(500).json({
       success: false,
       message: 'Failed to clear notifications',
+      error: error.message
+    });
+  }
+});
+
+// =====================================================================
+// PATCH /api/notifications/:id/read → mark single read
+// =====================================================================
+router.patch('/:id/read', authenticateToken, async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    // Pastikan ID numeric
+    if (isNaN(id)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid notification ID'
+      });
+    }
+
+    const notification = await Notification.findOne({
+      where: { id, userId: req.user.id }
+    });
+
+    if (!notification) {
+      return res.status(404).json({
+        success: false,
+        message: 'Notification not found'
+      });
+    }
+
+    await notification.update({ isRead: true, readAt: new Date() });
+
+    res.json({
+      success: true,
+      message: 'Notification marked as read',
+      data: notification
+    });
+  } catch (error) {
+    console.error('Mark read error:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Failed to mark as read',
+      error: error.message
+    });
+  }
+});
+
+// =====================================================================
+// DELETE /api/notifications/:id → delete single
+// =====================================================================
+router.delete('/:id', authenticateToken, async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    if (isNaN(id)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid notification ID'
+      });
+    }
+
+    const notification = await Notification.findOne({
+      where: { id, userId: req.user.id }
+    });
+
+    if (!notification) {
+      return res.status(404).json({
+        success: false,
+        message: 'Notification not found'
+      });
+    }
+
+    await notification.destroy();
+
+    res.json({
+      success: true,
+      message: 'Notification deleted'
+    });
+  } catch (error) {
+    console.error('Delete notification error:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Failed to delete notification',
       error: error.message
     });
   }

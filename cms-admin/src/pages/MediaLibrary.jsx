@@ -1,32 +1,37 @@
-// pages/MediaLibrary.jsx
+// pages/MediaLibrary.jsx - WITH RBAC
 import React, { useState, useEffect } from 'react';
-import uploadService from '../services/uploadService';
 import { toast } from 'react-toastify';
+import mediaService from '../services/mediaService';
+import uploadService from '../services/uploadService';
+import usePermission from '../hooks/usePermission';
 import { 
-  FiUpload, FiTrash2, FiDownload, FiCopy, FiSearch, 
-  FiFilter, FiX, FiImage, FiCheck 
+  FiUpload, FiTrash2, FiDownload, FiSearch, 
+  FiImage, FiFile, FiX, FiAlertCircle, FiLock 
 } from 'react-icons/fi';
 
 const MediaLibrary = () => {
-  const [files, setFiles] = useState([]);
+  const { canCreate, canDelete, isAdmin, isViewer } = usePermission('media');
+  
+  const [media, setMedia] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [uploadingImage, setUploadingImage] = useState(false);
+  const [uploading, setUploading] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
-  const [filterFolder, setFilterFolder] = useState('all');
-  const [selectedFiles, setSelectedFiles] = useState([]);
-  const [viewMode, setViewMode] = useState('grid'); // grid or list
+  const [selectedFolder, setSelectedFolder] = useState('all');
+  const [selectedItems, setSelectedItems] = useState([]);
+
+  const folders = ['all', 'products', 'content', 'users', 'settings'];
 
   useEffect(() => {
-    fetchFiles();
+    fetchMedia();
   }, []);
 
-  const fetchFiles = async () => {
+  const fetchMedia = async () => {
     try {
       setLoading(true);
-      const response = await uploadService.getList();
-      setFiles(response.data || []);
+      const response = await mediaService.getAll();
+      setMedia(response.data || []);
     } catch (error) {
-      toast.error('Failed to fetch media files');
+      toast.error('Failed to fetch media');
       console.error(error);
     } finally {
       setLoading(false);
@@ -34,106 +39,95 @@ const MediaLibrary = () => {
   };
 
   const handleUpload = async (e) => {
-    const uploadFiles = e.target.files;
-    if (!uploadFiles || uploadFiles.length === 0) return;
+    if (!canCreate) {
+      toast.error('You do not have permission to upload files');
+      return;
+    }
+
+    const files = e.target.files;
+    if (!files || files.length === 0) return;
 
     try {
-      setUploadingImage(true);
-      const response = await uploadService.uploadMultiple(uploadFiles, 'temp');
+      setUploading(true);
+      const folder = selectedFolder === 'all' ? 'temp' : selectedFolder;
+      const response = await uploadService.uploadMultiple(files, folder);
       
       if (response.success) {
-        toast.success(`${uploadFiles.length} file(s) uploaded successfully`);
-        fetchFiles();
+        toast.success(`${files.length} file(s) uploaded successfully`);
+        fetchMedia();
       }
     } catch (error) {
       toast.error(error.message || 'Failed to upload files');
     } finally {
-      setUploadingImage(false);
+      setUploading(false);
     }
   };
 
-  const handleDelete = async (filename) => {
-    if (!window.confirm('Are you sure you want to delete this file?')) {
+  const handleDelete = async (folder, filename) => {
+    if (!canDelete) {
+      toast.error('You do not have permission to delete files');
       return;
     }
 
+    if (!window.confirm('Are you sure you want to delete this file?')) return;
+
     try {
-      await uploadService.deleteImage(filename);
+      await mediaService.delete(folder, filename);
       toast.success('File deleted successfully');
-      fetchFiles();
-      setSelectedFiles(selectedFiles.filter(f => f !== filename));
+      fetchMedia();
     } catch (error) {
       toast.error(error.message || 'Failed to delete file');
     }
   };
 
   const handleBulkDelete = async () => {
-    if (selectedFiles.length === 0) {
-      toast.warning('No files selected');
+    if (!canDelete) {
+      toast.error('You do not have permission to delete files');
       return;
     }
 
-    if (!window.confirm(`Delete ${selectedFiles.length} selected file(s)?`)) {
+    if (selectedItems.length === 0) {
+      toast.error('No items selected');
       return;
     }
+
+    if (!window.confirm(`Delete ${selectedItems.length} file(s)?`)) return;
 
     try {
-      for (const filename of selectedFiles) {
-        await uploadService.deleteImage(filename);
-      }
-      toast.success(`${selectedFiles.length} file(s) deleted successfully`);
-      fetchFiles();
-      setSelectedFiles([]);
+      await mediaService.bulkDelete(selectedItems);
+      toast.success(`${selectedItems.length} file(s) deleted successfully`);
+      setSelectedItems([]);
+      fetchMedia();
     } catch (error) {
       toast.error(error.message || 'Failed to delete files');
     }
   };
 
-  const copyToClipboard = (url) => {
-    navigator.clipboard.writeText(url);
-    toast.success('URL copied to clipboard!');
-  };
+  const toggleSelection = (file) => {
+  setSelectedItems(prev =>
+    prev.some(x => x.filename === file.filename && x.folder === file.folder)
+      ? prev.filter(x => !(x.filename === file.filename && x.folder === file.folder))
+      : [...prev, file]
+  );
+};
 
-  const downloadFile = (url, filename) => {
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = filename;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    toast.success('Download started');
-  };
-
-  const toggleSelectFile = (filename) => {
-    if (selectedFiles.includes(filename)) {
-      setSelectedFiles(selectedFiles.filter(f => f !== filename));
-    } else {
-      setSelectedFiles([...selectedFiles, filename]);
-    }
-  };
-
-  const selectAllFiles = () => {
-    if (selectedFiles.length === filteredFiles.length) {
-      setSelectedFiles([]);
-    } else {
-      setSelectedFiles(filteredFiles.map(f => `${f.folder}/${f.filename}`));
-    }
-  };
-
-  // Get unique folders
-  const folders = ['all', ...new Set(files.map(f => f.folder))];
-
-  // Filter files
-  const filteredFiles = files.filter((file) => {
-    const matchSearch = file.filename.toLowerCase().includes(searchTerm.toLowerCase());
-    const matchFolder = filterFolder === 'all' || file.folder === filterFolder;
-    return matchSearch && matchFolder;
+  // Filter media
+  const filteredMedia = media.filter(item => {
+    const matchFolder = selectedFolder === 'all' || item.folder === selectedFolder;
+    const matchSearch = item.filename?.toLowerCase().includes(searchTerm.toLowerCase());
+    return matchFolder && matchSearch;
   });
 
+  const getFileIcon = (filename) => {
+    const ext = filename?.split('.').pop()?.toLowerCase();
+    const imageExts = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'svg'];
+    return imageExts.includes(ext) ? FiImage : FiFile;
+  };
+
   const formatFileSize = (bytes) => {
-    if (bytes === 0) return '0 Bytes';
+    if (!bytes) return '0 B';
     const k = 1024;
-    const sizes = ['Bytes', 'KB', 'MB', 'GB'];
+    const sizes = ['B', 'KB', 'MB', 'GB'];
     const i = Math.floor(Math.log(bytes) / Math.log(k));
     return Math.round(bytes / Math.pow(k, i) * 100) / 100 + ' ' + sizes[i];
   };
@@ -141,224 +135,222 @@ const MediaLibrary = () => {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="bg-white rounded-lg shadow p-6">
-        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+      <div className="p-6 bg-white rounded-lg shadow">
+        <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
           <div>
             <h1 className="text-2xl font-bold text-gray-900">Media Library</h1>
-            <p className="mt-1 text-gray-600">Manage your uploaded images and files</p>
+            <p className="mt-1 text-gray-600">
+              Manage your uploaded files
+              {!canCreate && (
+                <span className="ml-2 text-xs font-semibold text-amber-600">
+                  (View Only - You cannot upload or delete)
+                </span>
+              )}
+            </p>
           </div>
-          <label className="flex items-center justify-center px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 transition-colors cursor-pointer">
-            <FiUpload className="mr-2" />
-            {uploadingImage ? 'Uploading...' : 'Upload Files'}
-            <input
-              type="file"
-              multiple
-              accept="image/*"
-              onChange={handleUpload}
-              disabled={uploadingImage}
-              className="hidden"
-            />
-          </label>
+          {canCreate ? (
+            <label className="flex items-center justify-center px-4 py-2 text-white transition-colors bg-indigo-600 rounded-lg cursor-pointer hover:bg-indigo-700">
+              <FiUpload className="mr-2" />
+              {uploading ? 'Uploading...' : 'Upload Files'}
+              <input
+                type="file"
+                multiple
+                onChange={handleUpload}
+                disabled={uploading}
+                className="hidden"
+                accept="image/*"
+              />
+            </label>
+          ) : (
+            <button
+              disabled
+              className="flex items-center justify-center px-4 py-2 text-gray-500 bg-gray-300 rounded-lg cursor-not-allowed"
+              title="You don't have permission to upload files"
+            >
+              <FiLock className="mr-2" />
+              Upload Files
+            </button>
+          )}
         </div>
       </div>
 
-      {/* Stats */}
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-        <div className="bg-white rounded-lg shadow p-4">
-          <p className="text-sm text-gray-600">Total Files</p>
-          <p className="text-2xl font-bold text-gray-900">{files.length}</p>
+      {/* Permission Warning */}
+      {!canCreate && (
+        <div className="p-4 border rounded-lg bg-amber-50 border-amber-200">
+          <div className="flex items-start">
+            <FiAlertCircle className="w-5 h-5 text-amber-600 mr-3 mt-0.5" />
+            <div>
+              <h3 className="font-semibold text-amber-900">
+                {isViewer ? 'View Only Mode' : 'Limited Access'}
+              </h3>
+              <p className="mt-1 text-sm text-amber-700">
+                {isViewer 
+                  ? 'You can only view media files. You cannot upload or delete files.'
+                  : 'You can view media files but cannot upload new files. Only administrators can upload and delete files.'}
+              </p>
+            </div>
+          </div>
         </div>
-        <div className="bg-white rounded-lg shadow p-4">
-          <p className="text-sm text-gray-600">Products</p>
-          <p className="text-2xl font-bold text-blue-600">
-            {files.filter(f => f.folder === 'products').length}
-          </p>
-        </div>
-        <div className="bg-white rounded-lg shadow p-4">
-          <p className="text-sm text-gray-600">Content</p>
-          <p className="text-2xl font-bold text-green-600">
-            {files.filter(f => f.folder === 'content').length}
-          </p>
-        </div>
-        <div className="bg-white rounded-lg shadow p-4">
-          <p className="text-sm text-gray-600">Total Size</p>
-          <p className="text-2xl font-bold text-purple-600">
-            {formatFileSize(files.reduce((acc, f) => acc + f.size, 0))}
-          </p>
-        </div>
-      </div>
+      )}
 
-      {/* Filters & Actions */}
-      <div className="bg-white rounded-lg shadow p-6">
-        <div className="flex flex-col md:flex-row gap-4 mb-4">
+      {/* Filters */}
+      <div className="p-6 bg-white rounded-lg shadow">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           {/* Search */}
-          <div className="flex-1 relative">
-            <FiSearch className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400" />
+          <div className="relative">
+            <FiSearch className="absolute text-gray-400 transform -translate-y-1/2 left-3 top-1/2" />
             <input
               type="text"
               placeholder="Search files..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full pl-10 pr-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
+              className="w-full py-2 pl-10 pr-4 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
             />
           </div>
 
           {/* Folder Filter */}
-          <select
-            value={filterFolder}
-            onChange={(e) => setFilterFolder(e.target.value)}
-            className="px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
-          >
-            {folders.map((folder) => (
-              <option key={folder} value={folder}>
-                {folder === 'all' ? 'All Folders' : folder.charAt(0).toUpperCase() + folder.slice(1)}
-              </option>
-            ))}
-          </select>
-        </div>
+          <div className="flex items-center gap-2">
+            <select
+              value={selectedFolder}
+              onChange={(e) => setSelectedFolder(e.target.value)}
+              className="flex-1 px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
+            >
+              {folders.map((folder) => (
+                <option key={folder} value={folder}>
+                  {folder === 'all' ? 'All Folders' : folder.charAt(0).toUpperCase() + folder.slice(1)}
+                </option>
+              ))}
+            </select>
 
-        {/* Bulk Actions */}
-        {selectedFiles.length > 0 && (
-          <div className="flex items-center justify-between p-3 bg-indigo-50 rounded-lg">
-            <span className="text-sm text-indigo-900 font-medium">
-              {selectedFiles.length} file(s) selected
-            </span>
-            <div className="flex gap-2">
-              <button
-                onClick={() => setSelectedFiles([])}
-                className="px-3 py-1 text-sm text-gray-700 hover:text-gray-900"
-              >
-                Clear
-              </button>
+            {selectedItems.length > 0 && canDelete && (
               <button
                 onClick={handleBulkDelete}
-                className="px-3 py-1 text-sm bg-red-600 text-white rounded hover:bg-red-700"
+                className="px-4 py-2 text-white transition-colors bg-red-600 rounded-lg hover:bg-red-700"
               >
-                Delete Selected
+                <FiTrash2 className="inline mr-2" />
+                Delete ({selectedItems.length})
               </button>
-            </div>
+            )}
           </div>
-        )}
+        </div>
       </div>
 
-      {/* Files Grid/List */}
-      <div className="bg-white rounded-lg shadow overflow-hidden">
+      {/* Media Grid */}
+      <div className="overflow-hidden bg-white rounded-lg shadow">
         {loading ? (
           <div className="p-12 text-center">
-            <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-indigo-600 mx-auto"></div>
-            <p className="mt-4 text-gray-600">Loading files...</p>
+            <div className="w-12 h-12 mx-auto border-b-2 border-indigo-600 rounded-full animate-spin"></div>
+            <p className="mt-4 text-gray-600">Loading media...</p>
           </div>
-        ) : filteredFiles.length === 0 ? (
+        ) : filteredMedia.length === 0 ? (
           <div className="p-12 text-center">
-            <FiImage className="mx-auto h-12 w-12 text-gray-300" />
+            <FiImage className="w-12 h-12 mx-auto text-gray-300" />
             <p className="mt-4 text-gray-600">No files found</p>
-            <label className="mt-4 inline-block text-indigo-600 hover:text-indigo-700 font-medium cursor-pointer">
-              Upload your first file
-              <input
-                type="file"
-                multiple
-                accept="image/*"
-                onChange={handleUpload}
-                className="hidden"
-              />
-            </label>
+            {canCreate && (
+              <label className="inline-flex items-center mt-4 font-medium text-indigo-600 cursor-pointer hover:text-indigo-700">
+                Upload your first file
+                <input
+                  type="file"
+                  multiple
+                  onChange={handleUpload}
+                  className="hidden"
+                  accept="image/*"
+                />
+              </label>
+            )}
           </div>
         ) : (
-          <div className="p-6">
-            {/* Select All */}
-            <div className="mb-4 flex items-center">
-              <input
-                type="checkbox"
-                checked={selectedFiles.length === filteredFiles.length && filteredFiles.length > 0}
-                onChange={selectAllFiles}
-                className="h-4 w-4 text-indigo-600 focus:ring-indigo-500 border-gray-300 rounded"
-              />
-              <label className="ml-2 text-sm text-gray-700">
-                Select All ({filteredFiles.length})
-              </label>
-            </div>
-
-            {/* Files Grid */}
-            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4">
-              {filteredFiles.map((file) => {
-                const fullFilename = `${file.folder}/${file.filename}`;
-                const isSelected = selectedFiles.includes(fullFilename);
-
-                return (
-                  <div
-                    key={fullFilename}
-                    className={`relative group border-2 rounded-lg overflow-hidden transition-all ${
-                      isSelected ? 'border-indigo-500 ring-2 ring-indigo-200' : 'border-gray-200'
-                    }`}
-                  >
-                    {/* Checkbox */}
-                    <div className="absolute top-2 left-2 z-10">
-                      <button
-                        onClick={() => toggleSelectFile(fullFilename)}
-                        className={`w-6 h-6 rounded flex items-center justify-center transition-colors ${
-                          isSelected
-                            ? 'bg-indigo-600 text-white'
-                            : 'bg-white border-2 border-gray-300 group-hover:border-indigo-500'
-                        }`}
-                      >
-                        {isSelected && <FiCheck className="w-4 h-4" />}
-                      </button>
-                    </div>
-
-                    {/* Image */}
-                    <div className="aspect-square bg-gray-100">
-                      <img
-                        src={file.url}
-                        alt={file.filename}
-                        className="w-full h-full object-cover"
+          <div className="grid grid-cols-2 gap-4 p-6 md:grid-cols-4 lg:grid-cols-6">
+            {filteredMedia.map((item) => {
+              const FileIcon = getFileIcon(item.filename);
+              const isImage = item.url?.match(/\.(jpg|jpeg|png|gif|webp|svg)$/i);
+              
+              return (
+                <div
+                  key={item.id}
+                  className={`relative group border-2 rounded-lg overflow-hidden transition-all ${
+                    selectedItems.includes(item.id)
+                      ? 'border-indigo-500 ring-2 ring-indigo-200'
+                      : 'border-gray-200 hover:border-indigo-300'
+                  }`}
+                >
+                  {/* Selection Checkbox */}
+                  {canDelete && (
+                    <div className="absolute z-10 top-2 left-2">
+                      <input
+                        type="checkbox"
+                        checked={selectedItems.some(x => x.filename === item.filename && x.folder === item.folder)}
+                        onChange={() => toggleSelection(item)}
+                        className="w-5 h-5 text-indigo-600 border-gray-300 rounded focus:ring-indigo-500"
                       />
                     </div>
+                  )}
 
-                    {/* File Info */}
-                    <div className="p-2">
-                      <p className="text-xs text-gray-900 truncate font-medium">
-                        {file.filename}
-                      </p>
-                      <p className="text-xs text-gray-500">
-                        {formatFileSize(file.size)}
-                      </p>
-                      <p className="text-xs text-gray-400">
-                        {new Date(file.createdAt).toLocaleDateString()}
-                      </p>
+                  {/* File Preview */}
+                  <div className="flex items-center justify-center bg-gray-100 aspect-square">
+                    {isImage ? (
+                      <img
+                        src={item.url}
+                        alt={item.filename}
+                        className="object-cover w-full h-full"
+                      />
+                    ) : (
+                      <FileIcon className="w-12 h-12 text-gray-400" />
+                    )}
+                  </div>
+
+                  {/* File Info */}
+                  <div className="p-2 bg-white">
+                    <p className="text-xs font-medium text-gray-900 truncate">
+                      {item.filename}
+                    </p>
+                    <div className="flex items-center justify-between mt-1">
+                      <span className="text-xs text-gray-500">
+                        {formatFileSize(item.size)}
+                      </span>
+                      <span className="text-xs text-gray-500 px-1.5 py-0.5 bg-gray-100 rounded">
+                        {item.folder}
+                      </span>
                     </div>
+                  </div>
 
-                    {/* Actions */}
-                    <div className="absolute inset-0 bg-black bg-opacity-0 group-hover:bg-opacity-60 transition-all flex items-center justify-center opacity-0 group-hover:opacity-100">
-                      <div className="flex gap-2">
+                  {/* Actions */}
+                  <div className="absolute inset-0 flex items-center justify-center transition-opacity bg-black bg-opacity-0 opacity-0 group-hover:bg-opacity-50 group-hover:opacity-100">
+                    <div className="flex items-center gap-2">
+                      <a
+                        href={item.url}
+                        download
+                        className="p-2 text-gray-700 bg-white rounded-full hover:bg-gray-100"
+                        title="Download"
+                      >
+                        <FiDownload className="w-4 h-4" />
+                      </a>
+                      {canDelete && (
                         <button
-                          onClick={() => copyToClipboard(file.url)}
-                          className="p-2 bg-white text-gray-700 rounded-lg hover:bg-gray-100"
-                          title="Copy URL"
-                        >
-                          <FiCopy className="w-4 h-4" />
-                        </button>
-                        <button
-                          onClick={() => downloadFile(file.url, file.filename)}
-                          className="p-2 bg-white text-gray-700 rounded-lg hover:bg-gray-100"
-                          title="Download"
-                        >
-                          <FiDownload className="w-4 h-4" />
-                        </button>
-                        <button
-                          onClick={() => handleDelete(fullFilename)}
-                          className="p-2 bg-red-600 text-white rounded-lg hover:bg-red-700"
+                          onClick={() => handleDelete(item.folder, item.filename)}
+                          className="p-2 text-white bg-red-600 rounded-full hover:bg-red-700"
                           title="Delete"
                         >
                           <FiTrash2 className="w-4 h-4" />
                         </button>
-                      </div>
+                      )}
                     </div>
                   </div>
-                );
-              })}
-            </div>
+                </div>
+              );
+            })}
           </div>
         )}
+      </div>
+
+      {/* Stats Footer */}
+      <div className="p-4 bg-white rounded-lg shadow">
+        <div className="flex items-center justify-between text-sm text-gray-600">
+          <span>Total: {filteredMedia.length} file(s)</span>
+          <span>
+            {selectedItems.length > 0 && `${selectedItems.length} selected`}
+          </span>
+        </div>
       </div>
     </div>
   );

@@ -1,4 +1,4 @@
-// middleware/upload.js
+// middleware/Upload.js - FIXED uploadType detection
 const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
@@ -23,21 +23,28 @@ dirs.forEach(dir => {
 const storage = multer.diskStorage({
   destination: function (req, file, cb) {
     // Tentukan folder berdasarkan upload type
-    let folder = 'temp';
+    let folder = 'temp'; // Default fallback
     
-    if (req.body.uploadType === 'product') {
+    const uploadType = req.body.uploadType;
+    console.log('📁 Upload request - uploadType:', uploadType);
+    
+    // Support both singular and plural forms
+    if (uploadType === 'product' || uploadType === 'products') {
       folder = 'products';
-    } else if (req.body.uploadType === 'content') {
+    } else if (uploadType === 'content') {
       folder = 'content';
-    } else if (req.body.uploadType === 'user') {
+    } else if (uploadType === 'user' || uploadType === 'users') {
       folder = 'users';
     }
+    
+    console.log('📁 Destination folder:', folder);
     
     const fullPath = `${uploadDir}/${folder}`;
     
     // Ensure folder exists
     if (!fs.existsSync(fullPath)) {
       fs.mkdirSync(fullPath, { recursive: true });
+      console.log('📁 Created folder:', fullPath);
     }
     
     cb(null, fullPath);
@@ -51,7 +58,10 @@ const storage = multer.diskStorage({
     // Clean filename (remove special characters)
     const cleanName = nameWithoutExt.replace(/[^a-zA-Z0-9]/g, '-').toLowerCase();
     
-    cb(null, cleanName + '-' + uniqueSuffix + ext);
+    const filename = cleanName + '-' + uniqueSuffix + ext;
+    console.log('📝 Generated filename:', filename);
+    
+    cb(null, filename);
   }
 });
 
@@ -62,8 +72,10 @@ const fileFilter = (req, file, cb) => {
   const mimetype = allowedTypes.test(file.mimetype);
 
   if (extname && mimetype) {
+    console.log('✅ File accepted:', file.originalname);
     return cb(null, true);
   } else {
+    console.log('❌ File rejected:', file.originalname);
     cb(new Error('Only image files are allowed (jpeg, jpg, png, gif, webp, svg)'));
   }
 };
@@ -80,6 +92,8 @@ const upload = multer({
 // Middleware untuk handle error upload
 const handleUploadError = (err, req, res, next) => {
   if (err instanceof multer.MulterError) {
+    console.error('❌ Multer error:', err);
+    
     if (err.code === 'LIMIT_FILE_SIZE') {
       return res.status(400).json({
         success: false,
@@ -99,6 +113,7 @@ const handleUploadError = (err, req, res, next) => {
   }
   
   if (err) {
+    console.error('❌ Upload error:', err);
     return res.status(400).json({
       success: false,
       message: err.message
@@ -113,11 +128,13 @@ const deleteFile = (filepath) => {
   try {
     if (fs.existsSync(filepath)) {
       fs.unlinkSync(filepath);
+      console.log('🗑️ File deleted:', filepath);
       return true;
     }
+    console.warn('⚠️ File not found:', filepath);
     return false;
   } catch (error) {
-    console.error('Error deleting file:', error);
+    console.error('❌ Error deleting file:', error);
     return false;
   }
 };

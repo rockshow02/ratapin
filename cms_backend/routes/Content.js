@@ -1,7 +1,13 @@
-// routes/content.js - WITH NOTIFICATIONS
+// routes/content.js - WITH RBAC
 const express = require('express');
 const { Content } = require('../models');
-const { authenticateToken, authorizeRole } = require('../middleware/Auth');
+const { 
+  authenticateToken, 
+  canCreate, 
+  canUpdate, 
+  canDelete,
+  authorizeRole 
+} = require('../middleware/Auth');
 const {
   parsePaginationParams,
   parseSortParams,
@@ -14,7 +20,7 @@ const notificationHelpers = require('../utils/notificationHelper');
 
 const router = express.Router();
 
-// GET /api/content - Get all contents with pagination & filters
+// GET /api/content - Get all contents (ALL ROLES can read)
 router.get('/', async (req, res) => {
   try {
     const { page, limit, offset } = parsePaginationParams(req.query);
@@ -72,7 +78,7 @@ router.get('/', async (req, res) => {
   }
 });
 
-// GET /api/content/:id - Get content by ID
+// GET /api/content/:id - Get content by ID (ALL ROLES can read)
 router.get('/:id', async (req, res) => {
   try {
     const { id } = req.params;
@@ -105,7 +111,7 @@ router.get('/:id', async (req, res) => {
   }
 });
 
-// GET /api/content/section/:section - Get content by section
+// GET /api/content/section/:section
 router.get('/section/:section', async (req, res) => {
   try {
     const { section } = req.params;
@@ -149,8 +155,8 @@ router.get('/section/:section', async (req, res) => {
   }
 });
 
-// POST /api/content - Create new content
-router.post('/', authenticateToken, authorizeRole('admin', 'editor'), async (req, res) => {
+// POST /api/content - Create new content (ADMIN & EDITOR only)
+router.post('/', authenticateToken, canCreate('content'), async (req, res) => {
   try {
     const { section, title, subtitle, description, content, images, status } = req.body;
 
@@ -172,7 +178,6 @@ router.post('/', authenticateToken, authorizeRole('admin', 'editor'), async (req
       updatedBy: req.user.id
     });
 
-    // CREATE NOTIFICATION
     await notificationHelpers.contentCreated(
       newContent.id,
       title || section,
@@ -194,8 +199,8 @@ router.post('/', authenticateToken, authorizeRole('admin', 'editor'), async (req
   }
 });
 
-// POST /api/content/:id/duplicate - Duplicate content
-router.post('/:id/duplicate', authenticateToken, authorizeRole('admin', 'editor'), async (req, res) => {
+// POST /api/content/:id/duplicate - Duplicate content (ADMIN & EDITOR only)
+router.post('/:id/duplicate', authenticateToken, canCreate('content'), async (req, res) => {
   try {
     const { id } = req.params;
 
@@ -221,7 +226,6 @@ router.post('/:id/duplicate', authenticateToken, authorizeRole('admin', 'editor'
 
     const duplicateContent = await Content.create(duplicateData);
 
-    // CREATE NOTIFICATION
     await notificationHelpers.contentCreated(
       duplicateContent.id,
       duplicateData.title,
@@ -243,8 +247,8 @@ router.post('/:id/duplicate', authenticateToken, authorizeRole('admin', 'editor'
   }
 });
 
-// PUT /api/content/:id - Update content
-router.put('/:id', authenticateToken, authorizeRole('admin', 'editor'), async (req, res) => {
+// PUT /api/content/:id - Update content (ADMIN & EDITOR only)
+router.put('/:id', authenticateToken, canUpdate('content'), async (req, res) => {
   try {
     const { id } = req.params;
     const { section, title, subtitle, description, content, images, status } = req.body;
@@ -268,7 +272,6 @@ router.put('/:id', authenticateToken, authorizeRole('admin', 'editor'), async (r
       updatedBy: req.user.id
     });
 
-    // CREATE NOTIFICATION
     await notificationHelpers.contentUpdated(
       existingContent.id,
       existingContent.title || existingContent.section,
@@ -290,8 +293,8 @@ router.put('/:id', authenticateToken, authorizeRole('admin', 'editor'), async (r
   }
 });
 
-// PATCH /api/content/:id/publish - Publish content
-router.patch('/:id/publish', authenticateToken, authorizeRole('admin', 'editor'), async (req, res) => {
+// PATCH /api/content/:id/publish - Publish content (ADMIN & EDITOR only)
+router.patch('/:id/publish', authenticateToken, canUpdate('content'), async (req, res) => {
   try {
     const { id } = req.params;
 
@@ -308,7 +311,6 @@ router.patch('/:id/publish', authenticateToken, authorizeRole('admin', 'editor')
       updatedBy: req.user.id
     });
 
-    // CREATE NOTIFICATION
     await notificationHelpers.contentUpdated(
       content.id,
       `${content.title || content.section} (Published)`,
@@ -330,8 +332,8 @@ router.patch('/:id/publish', authenticateToken, authorizeRole('admin', 'editor')
   }
 });
 
-// PATCH /api/content/:id/unpublish - Unpublish content
-router.patch('/:id/unpublish', authenticateToken, authorizeRole('admin', 'editor'), async (req, res) => {
+// PATCH /api/content/:id/unpublish - Unpublish content (ADMIN & EDITOR only)
+router.patch('/:id/unpublish', authenticateToken, canUpdate('content'), async (req, res) => {
   try {
     const { id } = req.params;
 
@@ -348,7 +350,6 @@ router.patch('/:id/unpublish', authenticateToken, authorizeRole('admin', 'editor
       updatedBy: req.user.id
     });
 
-    // CREATE NOTIFICATION
     await notificationHelpers.contentUpdated(
       content.id,
       `${content.title || content.section} (Unpublished)`,
@@ -370,8 +371,8 @@ router.patch('/:id/unpublish', authenticateToken, authorizeRole('admin', 'editor
   }
 });
 
-// POST /api/content/bulk-delete - Bulk delete contents
-router.post('/bulk-delete', authenticateToken, authorizeRole('admin'), async (req, res) => {
+// POST /api/content/bulk-delete - Bulk delete contents (ADMIN only)
+router.post('/bulk-delete', authenticateToken, canDelete('content'), async (req, res) => {
   try {
     const { ids } = req.body;
 
@@ -386,12 +387,7 @@ router.post('/bulk-delete', authenticateToken, authorizeRole('admin'), async (re
       where: { id: ids }
     });
 
-    // CREATE NOTIFICATION
-    await notificationHelpers.contentUpdated(
-      null,
-      `${deletedCount} content(s) deleted`,
-      req.user.id
-    );
+    await notificationHelpers.contentBulkDeleted(deletedCount, req.user.id);
 
     res.json({
       success: true,
@@ -408,8 +404,8 @@ router.post('/bulk-delete', authenticateToken, authorizeRole('admin'), async (re
   }
 });
 
-// POST /api/content/bulk-update-status - Bulk update status
-router.post('/bulk-update-status', authenticateToken, authorizeRole('admin', 'editor'), async (req, res) => {
+// POST /api/content/bulk-update-status - Bulk update status (ADMIN & EDITOR only)
+router.post('/bulk-update-status', authenticateToken, canUpdate('content'), async (req, res) => {
   try {
     const { ids, status } = req.body;
 
@@ -435,12 +431,7 @@ router.post('/bulk-update-status', authenticateToken, authorizeRole('admin', 'ed
       { where: { id: ids } }
     );
 
-    // CREATE NOTIFICATION
-    await notificationHelpers.contentUpdated(
-      null,
-      `${updatedCount} content(s) ${status}`,
-      req.user.id
-    );
+    await notificationHelpers.contentBulkStatusUpdated(updatedCount, status, req.user.id);
 
     res.json({
       success: true,
@@ -457,8 +448,8 @@ router.post('/bulk-update-status', authenticateToken, authorizeRole('admin', 'ed
   }
 });
 
-// DELETE /api/content/:id - Delete content
-router.delete('/:id', authenticateToken, authorizeRole('admin'), async (req, res) => {
+// DELETE /api/content/:id - Delete content (ADMIN & EDITOR only)
+router.delete('/:id', authenticateToken, canDelete('content'), async (req, res) => {
   try {
     const { id } = req.params;
 
@@ -473,12 +464,7 @@ router.delete('/:id', authenticateToken, authorizeRole('admin'), async (req, res
     const contentTitle = content.title || content.section;
     await content.destroy();
 
-    // CREATE NOTIFICATION
-    await notificationHelpers.contentUpdated(
-      null,
-      `Content "${contentTitle}" deleted`,
-      req.user.id
-    );
+    await notificationHelpers.contentDeleted(id, contentTitle, req.user.id);
 
     res.json({
       success: true,

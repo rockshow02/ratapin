@@ -1,4 +1,4 @@
-// middleware/auth.js
+// middleware/Auth.js - ENHANCED WITH RBAC
 const jwt = require('jsonwebtoken');
 const { User } = require('../models');
 
@@ -92,8 +92,115 @@ const adminOnly = (req, res, next) => {
   next();
 };
 
+// ===============================
+// NEW RBAC FUNCTIONS
+// ===============================
+
+// Permission matrix definition
+const PERMISSIONS = {
+  admin: {
+    content: ['create', 'read', 'update', 'delete'],
+    product: ['create', 'read', 'update', 'delete'],
+    category: ['create', 'read', 'update', 'delete'],
+    media: ['create', 'read', 'update', 'delete'],
+    user: ['create', 'read', 'update', 'delete'],
+    settings: ['read', 'update'],
+    notification: ['read', 'update', 'delete']
+  },
+  editor: {
+    content: ['create', 'read', 'update', 'delete'],
+    product: ['create', 'read', 'update', 'delete'],
+    category: ['create', 'read', 'update', 'delete'],
+    media: ['read'], // Editor can only view media
+    user: ['read'], // Editor can only view users
+    settings: ['read'], // Editor can only view settings
+    notification: ['read', 'update', 'delete']
+  },
+  viewer: {
+    content: ['read'],
+    product: ['read'],
+    category: ['read'],
+    media: ['read'],
+    user: ['read'],
+    settings: ['read'],
+    notification: ['read']
+  }
+};
+
+// Generic permission checker
+const checkPermission = (resource, action) => {
+  return (req, res, next) => {
+    if (!req.user) {
+      return res.status(401).json({
+        success: false,
+        message: 'Authentication required'
+      });
+    }
+
+    const { role } = req.user;
+
+    // Get permissions for user role
+    const rolePermissions = PERMISSIONS[role];
+    
+    if (!rolePermissions) {
+      return res.status(403).json({
+        success: false,
+        message: 'Invalid role'
+      });
+    }
+
+    const resourcePermissions = rolePermissions[resource];
+    
+    if (!resourcePermissions || !resourcePermissions.includes(action)) {
+      return res.status(403).json({
+        success: false,
+        message: `You do not have permission to ${action} ${resource}`
+      });
+    }
+
+    next();
+  };
+};
+
+// Shorthand permission middlewares
+const canCreate = (resource) => checkPermission(resource, 'create');
+const canRead = (resource) => checkPermission(resource, 'read');
+const canUpdate = (resource) => checkPermission(resource, 'update');
+const canDelete = (resource) => checkPermission(resource, 'delete');
+
+// Middleware for Editor and Admin (can create/edit content)
+const canEdit = (req, res, next) => {
+  if (!req.user) {
+    return res.status(401).json({
+      success: false,
+      message: 'Authentication required'
+    });
+  }
+
+  if (!['admin', 'editor'].includes(req.user.role)) {
+    return res.status(403).json({
+      success: false,
+      message: 'Editor or Admin access required'
+    });
+  }
+
+  next();
+};
+
 module.exports = {
+  // Original middleware
   authenticateToken,
   authorizeRole,
-  adminOnly
+  adminOnly,
+  
+  // New RBAC middleware
+  checkPermission,
+  canCreate,
+  canRead,
+  canUpdate,
+  canDelete,
+  canEdit,
+  
+  // Export permissions for reference
+  PERMISSIONS
 };

@@ -1,15 +1,20 @@
-// routes/Media.js
+// routes/Media.js - WITH RBAC
 const express = require('express');
 const router = express.Router();
 const Media = require('../models/Media');
-const { authenticateToken } = require('../middleware/Auth');
+const { authenticateToken, canRead, canDelete } = require('../middleware/Auth');
 const fs = require('fs').promises;
 const path = require('path');
+const notificationHelpers = require('../utils/notificationHelper');
+
+// ======================================
+// READ ROUTES (ALL AUTHENTICATED ROLES)
+// ======================================
 
 // @route   GET /api/media
 // @desc    Get all media files
-// @access  Private
-router.get('/', authenticateToken, async (req, res) => {
+// @access  All authenticated users
+router.get('/', authenticateToken, canRead('media'), async (req, res) => {
   try {
     const media = await Media.findAll({
       order: [['createdAt', 'DESC']]
@@ -31,8 +36,8 @@ router.get('/', authenticateToken, async (req, res) => {
 
 // @route   GET /api/media/:id
 // @desc    Get single media file
-// @access  Private
-router.get('/:id', authenticateToken, async (req, res) => {
+// @access  All authenticated users
+router.get('/:id', authenticateToken, canRead('media'), async (req, res) => {
   try {
     const media = await Media.findByPk(req.params.id);
 
@@ -57,10 +62,14 @@ router.get('/:id', authenticateToken, async (req, res) => {
   }
 });
 
-// @route   DELETE /api/media/:filename
+// ======================================
+// DELETE ROUTES (ADMIN ONLY)
+// ======================================
+
+// @route   DELETE /api/media/:folder/:filename
 // @desc    Delete media file
-// @access  Private
-router.delete('/:folder/:filename', authenticateToken, async (req, res) => {
+// @access  Admin only
+router.delete('/:folder/:filename', authenticateToken, canDelete('media'), async (req, res) => {
   try {
     const { folder, filename } = req.params;
 
@@ -105,6 +114,12 @@ router.delete('/:folder/:filename', authenticateToken, async (req, res) => {
       }
     });
 
+    await notificationHelpers.mediaDeleted(
+      filename,
+      folder,
+      req.user.id
+    );
+
     res.json({
       success: true,
       message: 'File deleted successfully'
@@ -121,10 +136,10 @@ router.delete('/:folder/:filename', authenticateToken, async (req, res) => {
 
 // @route   POST /api/media/bulk-delete
 // @desc    Delete multiple media files
-// @access  Private
-router.post('/bulk-delete', authenticateToken, async (req, res) => {
+// @access  Admin only
+router.post('/bulk-delete', authenticateToken, canDelete('media'), async (req, res) => {
   try {
-    const { files } = req.body; // Array of "folder/filename"
+    const { files } = req.body;
 
     if (!files || !Array.isArray(files) || files.length === 0) {
       return res.status(400).json({
@@ -142,7 +157,6 @@ router.post('/bulk-delete', authenticateToken, async (req, res) => {
       try {
         const [folder, filename] = file.split('/');
         
-        // Validate
         if (!folder || !filename || filename.includes('..')) {
           results.failed.push({ file, reason: 'Invalid format' });
           continue;
@@ -150,10 +164,8 @@ router.post('/bulk-delete', authenticateToken, async (req, res) => {
 
         const filePath = path.join(__dirname, '../uploads', folder, filename);
 
-        // Delete file
         await fs.unlink(filePath);
 
-        // Delete from database
         await Media.destroy({
           where: { filename, folder }
         });
@@ -163,6 +175,11 @@ router.post('/bulk-delete', authenticateToken, async (req, res) => {
         results.failed.push({ file, reason: error.message });
       }
     }
+
+    await notificationHelpers.mediaBulkDeleted(
+      results.success.length,
+      req.user.id
+    );
 
     res.json({
       success: true,

@@ -1,6 +1,6 @@
-// components/layout/Sidebar.jsx
+// components/layout/Sidebar.jsx - WITH RBAC
 import React from 'react';
-import { NavLink } from 'react-router-dom';
+import { NavLink, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import {
   FiHome,
@@ -14,31 +14,84 @@ import {
 } from 'react-icons/fi';
 
 const Sidebar = ({ isOpen, toggleSidebar }) => {
-  const { logout, isAdmin } = useAuth();
+  const navigate = useNavigate();
+  const { logout, user, hasPermission } = useAuth();
 
+  // Menu configuration with permission checks
   const menuItems = [
-    { name: 'Dashboard', icon: FiHome, path: '/dashboard', roles: ['admin', 'editor', 'viewer'] },
-    { name: 'Content', icon: FiFileText, path: '/content', roles: ['admin', 'editor'] },
-    { name: 'Products', icon: FiPackage, path: '/products', roles: ['admin', 'editor'] },
-    { name: 'Categories', icon: FiFolder, path: '/categories', roles: ['admin', 'editor'] },
-    { name: 'Media', icon: FiImage, path: '/media', roles: ['admin', 'editor'] },
-    { name: 'Users', icon: FiUsers, path: '/users', roles: ['admin'] },
-    { name: 'Settings', icon: FiSettings, path: '/settings', roles: ['admin'] },
+    { 
+      name: 'Dashboard', 
+      icon: FiHome, 
+      path: '/dashboard', 
+      permission: null, // Everyone can access
+      adminOnly: false
+    },
+    { 
+      name: 'Content', 
+      icon: FiFileText, 
+      path: '/content', 
+      permission: { resource: 'content', action: 'read' },
+      adminOnly: false
+    },
+    { 
+      name: 'Products', 
+      icon: FiPackage, 
+      path: '/products', 
+      permission: { resource: 'product', action: 'read' },
+      adminOnly: false
+    },
+    { 
+      name: 'Categories', 
+      icon: FiFolder, 
+      path: '/categories', 
+      permission: { resource: 'category', action: 'read' },
+      adminOnly: false
+    },
+    { 
+      name: 'Media', 
+      icon: FiImage, 
+      path: '/media', 
+      permission: { resource: 'media', action: 'read' },
+      adminOnly: false
+    },
+    { 
+      name: 'Users', 
+      icon: FiUsers, 
+      path: '/users', 
+      permission: { resource: 'user', action: 'read' },
+      adminOnly: true // Only show for admin
+    },
+    { 
+      name: 'Settings', 
+      icon: FiSettings, 
+      path: '/settings', 
+      permission: { resource: 'settings', action: 'read' },
+      adminOnly: false
+    },
   ];
 
   const handleLogout = () => {
     if (window.confirm('Are you sure you want to logout?')) {
       logout();
-      window.location.href = '/login';
+      navigate('/login');
     }
   };
+
+  // Filter menu items based on user permissions
+  const visibleMenuItems = menuItems.filter(item => {
+    // Check if admin only menu
+    if (item.adminOnly && user?.role !== 'admin') return false;
+    
+    if (!item.permission) return true; // No permission required
+    return hasPermission(item.permission.resource, item.permission.action);
+  });
 
   return (
     <>
       {/* Mobile Overlay */}
       {isOpen && (
         <div
-          className="fixed inset-0 bg-black bg-opacity-50 z-20 lg:hidden"
+          className="fixed inset-0 z-20 bg-black bg-opacity-50 lg:hidden"
           onClick={toggleSidebar}
         ></div>
       )}
@@ -55,34 +108,43 @@ const Sidebar = ({ isOpen, toggleSidebar }) => {
             <h1 className="text-2xl font-bold text-white">RATAPIN</h1>
           </div>
 
-          {/* Navigation */}
-          <nav className="flex-1 overflow-y-auto py-4">
-            <ul className="space-y-1 px-3">
-              {menuItems.map((item) => {
-                // Show menu based on user role
-                if (item.roles.includes('admin') && !isAdmin()) {
-                  return null;
-                }
+          {/* User Role Badge */}
+          {user && (
+            <div className="px-4 py-3 bg-gray-800 border-b border-gray-700">
+              <div className="flex items-center justify-between">
+                <span className="text-xs text-gray-400">Logged in as</span>
+                <span className={`px-2 py-1 text-xs font-semibold rounded-full ${
+                  user.role === 'admin' ? 'bg-purple-600 text-white' :
+                  user.role === 'editor' ? 'bg-blue-600 text-white' :
+                  'bg-gray-600 text-white'
+                }`}>
+                  {user.role?.toUpperCase()}
+                </span>
+              </div>
+            </div>
+          )}
 
-                return (
-                  <li key={item.path}>
-                    <NavLink
-                      to={item.path}
-                      className={({ isActive }) =>
-                        `flex items-center px-4 py-3 text-gray-300 rounded-lg transition-colors duration-150 ${
-                          isActive
-                            ? 'bg-indigo-600 text-white'
-                            : 'hover:bg-gray-800 hover:text-white'
-                        }`
-                      }
-                      onClick={() => window.innerWidth < 1024 && toggleSidebar()}
-                    >
-                      <item.icon className="w-5 h-5 mr-3" />
-                      <span className="font-medium">{item.name}</span>
-                    </NavLink>
-                  </li>
-                );
-              })}
+          {/* Navigation */}
+          <nav className="flex-1 py-4 overflow-y-auto">
+            <ul className="px-3 space-y-1">
+              {visibleMenuItems.map((item) => (
+                <li key={item.path}>
+                  <NavLink
+                    to={item.path}
+                    className={({ isActive }) =>
+                      `flex items-center px-4 py-3 text-gray-300 rounded-lg transition-colors duration-150 ${
+                        isActive
+                          ? 'bg-indigo-600 text-white'
+                          : 'hover:bg-gray-800 hover:text-white'
+                      }`
+                    }
+                    onClick={() => window.innerWidth < 1024 && toggleSidebar()}
+                  >
+                    <item.icon className="w-5 h-5 mr-3" />
+                    <span className="font-medium">{item.name}</span>
+                  </NavLink>
+                </li>
+              ))}
             </ul>
           </nav>
 
@@ -90,7 +152,7 @@ const Sidebar = ({ isOpen, toggleSidebar }) => {
           <div className="p-4 border-t border-gray-700">
             <button
               onClick={handleLogout}
-              className="flex items-center w-full px-4 py-3 text-gray-300 hover:bg-red-600 hover:text-white rounded-lg transition-colors duration-150"
+              className="flex items-center w-full px-4 py-3 text-gray-300 transition-colors duration-150 rounded-lg hover:bg-red-600 hover:text-white"
             >
               <FiLogOut className="w-5 h-5 mr-3" />
               <span className="font-medium">Logout</span>

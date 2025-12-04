@@ -48,7 +48,8 @@ const Media = sequelize.define('Media', {
   }
 }, {
   tableName: 'media',
-  timestamps: true
+  timestamps: true,
+  indexes: [] // ⬅ added to prevent auto indexing
 });
 
 module.exports = Media;

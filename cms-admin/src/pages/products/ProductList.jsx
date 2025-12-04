@@ -1,17 +1,19 @@
-// pages/products/ProductList.jsx
+// pages/products/ProductList.jsx - WITH RBAC
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import productService from '../../services/productService';
 import Pagination from '../../components/common/Pagination';
 import { toast } from 'react-toastify';
-import { FiEdit2, FiTrash2, FiPlus, FiEye, FiEyeOff, FiSearch, FiStar } from 'react-icons/fi';
+import { FiEdit2, FiTrash2, FiPlus, FiEye, FiEyeOff, FiSearch, FiStar, FiLock } from 'react-icons/fi';
+import usePermission from '../../hooks/usePermission';
 
 const ProductList = () => {
   const navigate = useNavigate();
+  const { canCreate, canUpdate, canDelete, isViewer } = usePermission('product');
+  
   const [products, setProducts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
-  const [searchInput, setSearchInput] = useState(''); // For input field
   const [filterCategory, setFilterCategory] = useState('all');
   const [filterStatus, setFilterStatus] = useState('all');
   
@@ -45,12 +47,10 @@ const ProductList = () => {
       
       setProducts(response.data || []);
       
-      // Set pagination data from backend response
       if (response.pagination) {
         setTotalItems(response.pagination.totalItems);
         setTotalPages(response.pagination.totalPages);
       } else {
-        // Fallback if backend doesn't return pagination
         setTotalItems(response.data?.length || 0);
         setTotalPages(1);
       }
@@ -63,6 +63,11 @@ const ProductList = () => {
   };
 
   const handleDelete = async (id) => {
+    if (!canDelete) {
+      toast.error('You do not have permission to delete products');
+      return;
+    }
+
     if (!window.confirm('Are you sure you want to delete this product?')) {
       return;
     }
@@ -77,6 +82,11 @@ const ProductList = () => {
   };
 
   const handleToggleStatus = async (product) => {
+    if (!canUpdate) {
+      toast.error('You do not have permission to update products');
+      return;
+    }
+
     try {
       if (product.status === 'published') {
         await productService.unpublish(product.id);
@@ -91,6 +101,14 @@ const ProductList = () => {
     }
   };
 
+  const handleEdit = (productId) => {
+    if (!canUpdate) {
+      toast.error('You do not have permission to edit products');
+      return;
+    }
+    navigate(`/products/edit/${productId}`);
+  };
+
   // Get unique categories
   const categories = ['all', ...new Set(products.map(p => p.category).filter(Boolean))];
 
@@ -100,22 +118,8 @@ const ProductList = () => {
 
   const handleItemsPerPageChange = (newItemsPerPage) => {
     setItemsPerPage(newItemsPerPage);
-    setCurrentPage(1); // Reset to first page
+    setCurrentPage(1);
   };
-
-  const handleFilterChange = () => {
-    setCurrentPage(1); // Reset to first page when filters change
-  };
-
-  // Filter products
-  const filteredProducts = products.filter((product) => {
-    const matchSearch = product.name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-                       product.description?.toLowerCase().includes(searchTerm.toLowerCase());
-    const matchCategory = filterCategory === 'all' || product.category === filterCategory;
-    const matchStatus = filterStatus === 'all' || product.status === filterStatus;
-    
-    return matchSearch && matchCategory && matchStatus;
-  });
 
   const getStatusBadge = (status) => {
     const badges = {
@@ -142,34 +146,52 @@ const ProductList = () => {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="bg-white rounded-lg shadow p-6">
-        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+      <div className="p-6 bg-white rounded-lg shadow">
+        <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
           <div>
             <h1 className="text-2xl font-bold text-gray-900">Product Management</h1>
-            <p className="mt-1 text-gray-600">Manage your product catalog</p>
+            <p className="mt-1 text-gray-600">
+              Manage your product catalog
+              {isViewer && (
+                <span className="ml-2 text-xs font-semibold text-amber-600">
+                  (View Only - You cannot create or edit)
+                </span>
+              )}
+            </p>
           </div>
-          <button
-            onClick={() => navigate('/products/create')}
-            className="flex items-center justify-center px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 transition-colors"
-          >
-            <FiPlus className="mr-2" />
-            Add Product
-          </button>
+          {canCreate ? (
+            <button
+              onClick={() => navigate('/products/create')}
+              className="flex items-center justify-center px-4 py-2 text-white transition-colors bg-indigo-600 rounded-lg hover:bg-indigo-700"
+            >
+              <FiPlus className="mr-2" />
+              Add Product
+            </button>
+          ) : (
+            <button
+              disabled
+              className="flex items-center justify-center px-4 py-2 text-gray-500 bg-gray-300 rounded-lg cursor-not-allowed"
+              title="You don't have permission to create products"
+            >
+              <FiLock className="mr-2" />
+              Add Product
+            </button>
+          )}
         </div>
       </div>
 
       {/* Filters */}
-      <div className="bg-white rounded-lg shadow p-6">
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+      <div className="p-6 bg-white rounded-lg shadow">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
           {/* Search */}
           <div className="relative">
-            <FiSearch className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400" />
+            <FiSearch className="absolute text-gray-400 transform -translate-y-1/2 left-3 top-1/2" />
             <input
               type="text"
               placeholder="Search products..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full pl-10 pr-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
+              className="w-full py-2 pl-10 pr-4 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
             />
           </div>
 
@@ -208,33 +230,35 @@ const ProductList = () => {
       </div>
 
       {/* Product Grid */}
-      <div className="bg-white rounded-lg shadow overflow-hidden">
+      <div className="overflow-hidden bg-white rounded-lg shadow">
         {loading ? (
           <div className="p-12 text-center">
-            <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-indigo-600 mx-auto"></div>
+            <div className="w-12 h-12 mx-auto border-b-2 border-indigo-600 rounded-full animate-spin"></div>
             <p className="mt-4 text-gray-600">Loading products...</p>
           </div>
-        ) : filteredProducts.length === 0 ? (
+        ) : products.length === 0 ? (
           <div className="p-12 text-center">
             <p className="text-gray-600">No products found</p>
-            <button
-              onClick={() => navigate('/products/create')}
-              className="mt-4 text-indigo-600 hover:text-indigo-700 font-medium"
-            >
-              Add your first product
-            </button>
+            {canCreate && (
+              <button
+                onClick={() => navigate('/products/create')}
+                className="mt-4 font-medium text-indigo-600 hover:text-indigo-700"
+              >
+                Add your first product
+              </button>
+            )}
           </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 p-6">
+          <div className="grid grid-cols-1 gap-6 p-6 md:grid-cols-2 lg:grid-cols-3">
             {products.map((product) => (
-              <div key={product.id} className="border border-gray-200 rounded-lg overflow-hidden hover:shadow-lg transition-shadow">
+              <div key={product.id} className="overflow-hidden transition-shadow border border-gray-200 rounded-lg hover:shadow-lg">
                 {/* Product Image */}
                 <div className="relative h-48 bg-gray-200">
                   {product.mainImage ? (
                     <img
                       src={product.mainImage}
                       alt={product.name}
-                      className="w-full h-full object-cover"
+                      className="object-cover w-full h-full"
                     />
                   ) : (
                     <div className="flex items-center justify-center h-full text-gray-400">
@@ -242,7 +266,7 @@ const ProductList = () => {
                     </div>
                   )}
                   {product.isFeatured && (
-                    <div className="absolute top-2 right-2 bg-yellow-500 text-white p-2 rounded-full">
+                    <div className="absolute p-2 text-white bg-yellow-500 rounded-full top-2 right-2">
                       <FiStar className="w-4 h-4" />
                     </div>
                   )}
@@ -256,10 +280,10 @@ const ProductList = () => {
                   </div>
                   
                   {product.category && (
-                    <p className="text-xs text-gray-500 mb-2">{product.category}</p>
+                    <p className="mb-2 text-xs text-gray-500">{product.category}</p>
                   )}
                   
-                  <p className="text-sm text-gray-600 line-clamp-2 mb-3">
+                  <p className="mb-3 text-sm text-gray-600 line-clamp-2">
                     {product.shortDescription || product.description || 'No description'}
                   </p>
                   
@@ -276,22 +300,37 @@ const ProductList = () => {
                   <div className="flex items-center justify-between pt-3 border-t border-gray-200">
                     <button
                       onClick={() => handleToggleStatus(product)}
-                      className="text-blue-600 hover:text-blue-900"
-                      title={product.status === 'published' ? 'Unpublish' : 'Publish'}
+                      disabled={!canUpdate}
+                      className={`${
+                        canUpdate 
+                          ? 'text-blue-600 hover:text-blue-900' 
+                          : 'text-gray-400 cursor-not-allowed'
+                      }`}
+                      title={canUpdate ? (product.status === 'published' ? 'Unpublish' : 'Publish') : 'No permission'}
                     >
                       {product.status === 'published' ? <FiEyeOff className="w-5 h-5" /> : <FiEye className="w-5 h-5" />}
                     </button>
                     <button
-                      onClick={() => navigate(`/products/edit/${product.id}`)}
-                      className="text-indigo-600 hover:text-indigo-900"
-                      title="Edit"
+                      onClick={() => handleEdit(product.id)}
+                      disabled={!canUpdate}
+                      className={`${
+                        canUpdate 
+                          ? 'text-indigo-600 hover:text-indigo-900' 
+                          : 'text-gray-400 cursor-not-allowed'
+                      }`}
+                      title={canUpdate ? 'Edit' : 'No permission'}
                     >
                       <FiEdit2 className="w-5 h-5" />
                     </button>
                     <button
                       onClick={() => handleDelete(product.id)}
-                      className="text-red-600 hover:text-red-900"
-                      title="Delete"
+                      disabled={!canDelete}
+                      className={`${
+                        canDelete 
+                          ? 'text-red-600 hover:text-red-900' 
+                          : 'text-gray-400 cursor-not-allowed'
+                      }`}
+                      title={canDelete ? 'Delete' : 'No permission'}
                     >
                       <FiTrash2 className="w-5 h-5" />
                     </button>
@@ -304,7 +343,7 @@ const ProductList = () => {
       </div>
 
       {/* Stats Footer */}
-      <div className="bg-white rounded-lg shadow p-4">
+      <div className="p-4 bg-white rounded-lg shadow">
         <div className="flex items-center justify-between text-sm text-gray-600">
           <span>Total: {totalItems} product(s)</span>
           <span>
