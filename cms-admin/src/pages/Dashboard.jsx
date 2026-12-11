@@ -4,6 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import contentService from '../services/contentService';
 import productService from '../services/productService';
 import authService from '../services/authService';
+import notificationService from '../services/notificationService';
 import { FiFileText, FiPackage, FiUsers, FiCheckCircle } from 'react-icons/fi';
 
 const Dashboard = () => {
@@ -16,10 +17,33 @@ const Dashboard = () => {
     totalUsers: 0,
   });
   const [loading, setLoading] = useState(true);
+  const [activity, setActivity] = useState([]);
 
   useEffect(() => {
     fetchStats();
+    fetchActivity();
   }, []);
+
+  // Recent activity comes from the notifications the API records for every change
+  const fetchActivity = async () => {
+    try {
+      const res = await notificationService.getAll({ limit: 5 });
+      setActivity(res.data || []);
+    } catch (error) {
+      console.error('Error fetching activity:', error);
+    }
+  };
+
+  const timeAgo = (value) => {
+    const diff = Math.max(0, Date.now() - new Date(value).getTime());
+    const minutes = Math.floor(diff / 60000);
+    if (minutes < 1) return 'just now';
+    if (minutes < 60) return `${minutes} min ago`;
+    const hours = Math.floor(minutes / 60);
+    if (hours < 24) return `${hours} hour${hours > 1 ? 's' : ''} ago`;
+    const days = Math.floor(hours / 24);
+    return `${days} day${days > 1 ? 's' : ''} ago`;
+  };
 
   const fetchStats = async () => {
     try {
@@ -175,31 +199,34 @@ const Dashboard = () => {
         </div>
       </div>
 
-      {/* Recent Activity (placeholder) */}
+      {/* Recent Activity */}
       <div className="p-6 bg-white rounded-lg shadow">
         <h2 className="mb-4 text-lg font-semibold text-gray-900">Recent Activity</h2>
-        <div className="space-y-4">
-          <div className="flex items-start">
-            <div className="p-2 mr-3 bg-green-100 rounded-lg">
-              <FiCheckCircle className="w-5 h-5 text-green-600" />
-            </div>
-            <div>
-              <p className="font-medium text-gray-900">Content Published</p>
-              <p className="text-sm text-gray-600">Home section updated successfully</p>
-              <p className="mt-1 text-xs text-gray-500">2 hours ago</p>
-            </div>
+        {activity.length === 0 ? (
+          <p className="text-sm text-gray-500">No recent activity yet.</p>
+        ) : (
+          <div className="space-y-4">
+            {activity.map((item) => {
+              const isProduct = item.type?.startsWith('product');
+              return (
+                <div key={item.id} className="flex items-start">
+                  <div className={`p-2 mr-3 rounded-lg ${isProduct ? 'bg-blue-100' : 'bg-green-100'}`}>
+                    {isProduct ? (
+                      <FiPackage className="w-5 h-5 text-blue-600" />
+                    ) : (
+                      <FiCheckCircle className="w-5 h-5 text-green-600" />
+                    )}
+                  </div>
+                  <div>
+                    <p className="font-medium text-gray-900">{item.title}</p>
+                    <p className="text-sm text-gray-600">{item.message}</p>
+                    <p className="mt-1 text-xs text-gray-500">{timeAgo(item.createdAt)}</p>
+                  </div>
+                </div>
+              );
+            })}
           </div>
-          <div className="flex items-start">
-            <div className="p-2 mr-3 bg-blue-100 rounded-lg">
-              <FiPackage className="w-5 h-5 text-blue-600" />
-            </div>
-            <div>
-              <p className="font-medium text-gray-900">New Product Added</p>
-              <p className="text-sm text-gray-600">Product "Sample Product" created</p>
-              <p className="mt-1 text-xs text-gray-500">5 hours ago</p>
-            </div>
-          </div>
-        </div>
+        )}
       </div>
     </div>
   );

@@ -238,12 +238,13 @@ router.put('/change-password', authenticateToken, async (req, res) => {
 });
 
 // ------------------------------
-// UPDATE OWN PROFILE
+// UPDATE OWN PROFILE (WITH AVATAR FIX)
 // ------------------------------
 router.put('/profile', authenticateToken, async (req, res) => {
   try {
     const { name, username, avatar, bio } = req.body;
 
+    // Check username duplicate
     if (username && username !== req.user.username) {
       const existingUser = await User.findOne({
         where: {
@@ -260,11 +261,42 @@ router.put('/profile', authenticateToken, async (req, res) => {
       }
     }
 
+    let finalAvatar = req.user.avatar;
+
+    // ------------------------------------
+    // FIX AVATAR: MOVE FROM /temp → /users
+    // ------------------------------------
+    if (avatar && avatar !== req.user.avatar) {
+      const fs = require('fs');
+      const path = require('path');
+
+      const tempPath = path.join(__dirname, `../uploads/temp/${avatar}`);
+      const destPath = path.join(__dirname, `../uploads/users/${avatar}`);
+
+      // Create folder if not exists
+      const usersDir = path.join(__dirname, '../uploads/users');
+      if (!fs.existsSync(usersDir)) fs.mkdirSync(usersDir, { recursive: true });
+
+      // Move file from temp → users
+      if (fs.existsSync(tempPath)) {
+        fs.renameSync(tempPath, destPath);
+      }
+
+      // Remove old avatar
+      if (req.user.avatar) {
+        const oldPath = path.join(__dirname, `../${req.user.avatar.replace(process.env.BASE_URL, '')}`);
+        if (fs.existsSync(oldPath)) fs.unlinkSync(oldPath);
+      }
+
+      finalAvatar = `/uploads/users/${avatar}`;
+    }
+
+    // Update user
     await req.user.update({
       name: name || req.user.name,
       username: username || req.user.username,
-      avatar: avatar !== undefined ? avatar : req.user.avatar,
-      bio: bio !== undefined ? bio : req.user.bio
+      avatar: finalAvatar,
+      bio: bio ?? req.user.bio
     });
 
     res.json({
@@ -272,7 +304,9 @@ router.put('/profile', authenticateToken, async (req, res) => {
       message: 'Profile updated successfully',
       data: req.user
     });
+
   } catch (error) {
+    console.error("Profile update error:", error);
     res.status(500).json({
       success: false,
       message: 'Failed to update profile',
@@ -280,6 +314,7 @@ router.put('/profile', authenticateToken, async (req, res) => {
     });
   }
 });
+
 
 // ------------------------------
 // GET ALL USERS (ADMIN ONLY)
