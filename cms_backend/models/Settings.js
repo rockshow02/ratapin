@@ -74,7 +74,7 @@ const Settings = sequelize.define('Settings', {
     type: DataTypes.INTEGER,
     allowNull: true,
     references: {
-      model: 'Users',
+      model: 'users',
       key: 'id'
     }
   }

@@ -42,7 +42,7 @@ const Media = sequelize.define('Media', {
     type: DataTypes.INTEGER,
     allowNull: true,
     references: {
-      model: 'Users',
+      model: 'users',
       key: 'id'
     }
   }
