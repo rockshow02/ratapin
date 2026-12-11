@@ -148,13 +148,6 @@ const Login = () => {
               </button>
             </div>
           </form>
-
-          {/* Demo Credentials */}
-          <div className="p-4 mt-6 border border-blue-200 rounded-lg bg-blue-50">
-            <p className="mb-1 text-xs font-medium text-blue-800">Demo Credentials:</p>
-            <p className="text-xs text-blue-600">Email: admin@ratapin.com</p>
-            <p className="text-xs text-blue-600">Password: admin123</p>
-          </div>
         </div>
 
         {/* Footer */}
