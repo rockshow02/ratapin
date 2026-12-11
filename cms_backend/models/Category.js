@@ -142,25 +142,13 @@ const Category = sequelize.define('Category', {
     }
   ],
   hooks: {
-    // Ensure only one default variant per product
-    beforeCreate: async (variant) => {
-      if (variant.isDefault) {
-        await ProductVariant.update(
-          { isDefault: false },
-          { where: { productId: variant.productId } }
-        );
-      }
-    },
-    beforeUpdate: async (variant) => {
-      if (variant.changed('isDefault') && variant.isDefault) {
-        const { Op } = require('sequelize'); // Import di sini juga
-        await ProductVariant.update(
-          { isDefault: false },
-          { where: { 
-            productId: variant.productId,
-            id: { [Op.ne]: variant.id }
-          } }
-        );
+    // Auto-generate slug from name when none is given (slug is required)
+    beforeValidate: (category) => {
+      if (!category.slug && category.name) {
+        category.slug = category.name
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, '-')
+          .replace(/(^-|-$)/g, '');
       }
     }
   }
