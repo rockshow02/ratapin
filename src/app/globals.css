@@ -3181,3 +3181,27 @@ https://templatemo.com/tm-595-3d-coverflow
   outline: none;
   box-shadow: 0 0 0 3px rgba(102,126,234,.25);
 }
+
+/* Mobile overflow fix: grid tracks must be allowed to shrink below their content
+   size, otherwise the popup (and the page) grows wider than the phone screen. */
+html {
+    overflow-x: hidden;
+}
+
+.popup-content {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+
+.popup-content > * {
+    min-width: 0;
+}
+
+.gallery-thumbnails {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+@media (max-width: 1024px) {
+    .popup-content {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
